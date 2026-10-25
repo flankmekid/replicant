@@ -1037,7 +1037,10 @@ buySpellEvent.OnServerEvent:Connect(function(player, spellName, price)
 	end
 
 	-- The trainer checks the level only on the client, so check it here too.
-	local level = DataManager.GetWeaponLevel(player, family)
+	-- A hybrid has no XP bar of its own, so the lower parent level gates its skills.
+	local level = SkillConfig.GetSkillLevel(function(f)
+		return DataManager.GetWeaponLevel(player, f)
+	end, family)
 	local required = skillSlotLevels[slot]
 	if required and level < required then
 		warn(`[mainGameHandler] {player.Name} needs {family} level {required} for {spellName}.`)

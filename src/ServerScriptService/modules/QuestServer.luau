@@ -317,6 +317,11 @@ function QuestManager.ReconcileHybrids(player)
 	local SkillConfig = require(ReplicatedStorage.modules.SkillConfig)
 
 	for hybridName, parents in pairs(SkillConfig.HybridParents) do
+		-- A trainer sells the skills of this hybrid, so they are not given away here.
+		if SkillConfig.TrainerTaughtHybrids[hybridName] then
+			continue
+		end
+
 		-- The lower parent level decides.
 		local lowest = math.huge
 		for _, parentFamily in ipairs(parents) do

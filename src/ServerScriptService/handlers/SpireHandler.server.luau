@@ -22,6 +22,12 @@ local getSpireDef, isNearSpire
 -- or leave.
 local restingPlayers = {}
 
+-- The Void Spire tool opens the travel map away from a spire. The server owns its
+-- cooldown, so a client cannot skip it. The tool's own 60 s timer is for display only.
+local voidSpireName = "Void Spire"
+local voidSpireCooldown = 60
+local voidSpireReadyAt = {}
+
 -- Restores HP and mana to full, the same as on spawn.
 local function fullRestore(player)
 	local character = player.Character
@@ -128,6 +134,7 @@ end
 -- A resting player who dies loses their rest entry.
 Players.PlayerRemoving:Connect(function(player)
 	restingPlayers[player] = nil
+	voidSpireReadyAt[player] = nil
 end)
 
 getSpireDef = function(spireId)
@@ -241,17 +248,40 @@ SpireRemote.OnServerEvent:Connect(function(player, action, spireId)
 		endRest(player)
 		SpireUpdate:FireClient(player, "RestEnded")
 	elseif action == "Teleport" then
-		-- The travel map opens only from the rest menu.
+		-- Travel needs a rest at a spire, or the Void Spire in the player's hand.
+		local viaVoidSpire = false
 		if not restingPlayers[player] then
-			SpireUpdate:FireClient(player, "TeleportFailed", "You must rest at a Spire to travel.")
-			return
+			local character = player.Character
+			if not (character and character:FindFirstChild(voidSpireName)) then
+				SpireUpdate:FireClient(
+					player,
+					"TeleportFailed",
+					"You must rest at a Spire to travel."
+				)
+				return
+			end
+			local readyAt = voidSpireReadyAt[player]
+			if readyAt and os.clock() < readyAt then
+				local remaining = math.ceil(readyAt - os.clock())
+				SpireUpdate:FireClient(
+					player,
+					"TeleportFailed",
+					`The Void Spire is cooling down. {remaining}s remaining.`
+				)
+				return
+			end
+			viaVoidSpire = true
 		end
 		-- Set the destination first, which works while anchored, then end the rest, so the
-		-- player arrives free to move and back in plrManager.alive.
+		-- player arrives free to move and back in plrManager.alive. endRest does nothing
+		-- for a Void Spire trip, because that player is not resting.
 		local success, err = teleportToSpire(player, spireId)
 		if not success then
 			SpireUpdate:FireClient(player, "TeleportFailed", err)
 		else
+			if viaVoidSpire then
+				voidSpireReadyAt[player] = os.clock() + voidSpireCooldown
+			end
 			endRest(player)
 			SpireUpdate:FireClient(player, "TeleportSuccess", spireId)
 		end

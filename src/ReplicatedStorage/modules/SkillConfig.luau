@@ -27,7 +27,7 @@ SkillConfig.WeaponSkills = {
 
 	["Guandao"] = { "Downward Cleave", "Tianshi", "Dao" },
 
-	["Scythe"] = {},
+	["Scythe"] = { "Wraith Rise", "Soul Hook", "Last Harvest" },
 }
 
 -- The racial skill of each race, keyed by the Race value in PlayerStats.
@@ -84,6 +84,11 @@ SkillConfig.Skills = {
 	["Tianshi"] = { Mana = 25, Cooldown = 14 },
 	["Dao"] = { Mana = 30, Cooldown = 15 },
 
+	-- Scythe.
+	["Wraith Rise"] = { Mana = 20, Cooldown = 8 },
+	["Soul Hook"] = { Mana = 25, Cooldown = 12 },
+	["Last Harvest"] = { Mana = 50, Cooldown = 30 },
+
 	-- Racial skills. The comment names the race in the lore.
 	["Adrenaline Surge"] = { Mana = 0, Cooldown = 60, Type = "Buff" }, -- Vermeer.
 	["Arcane Siphon"] = { Mana = 0, Cooldown = 60 }, -- Albin.
@@ -137,6 +142,31 @@ SkillConfig.HybridParents = {
 -- 3 = C), and for the hybrid weapon itself.
 SkillConfig.HybridSkillThresholds = { [1] = 15, [2] = 20, [3] = 25 }
 SkillConfig.HybridUnlockLevel = 10
+
+-- Hybrids whose skills a trainer sells. QuestServer does not unlock these skills on
+-- its own, so a player cannot get them for free and then pay for them again.
+SkillConfig.TrainerTaughtHybrids = {
+	["Scythe"] = true,
+}
+
+-- SkillConfig.GetSkillLevel() - get the level that gates a family's skills
+-- @getLevel: a function that takes a family and returns the player's level in it
+-- @family: the weapon family
+--
+-- A hybrid has no XP bar, so the lower level of its two parents gates its skills.
+--
+-- Return: the level.
+function SkillConfig.GetSkillLevel(getLevel, family)
+	local parents = SkillConfig.HybridParents[family]
+	if not parents then
+		return getLevel(family) or 0
+	end
+	local lowest = math.huge
+	for _, parent in ipairs(parents) do
+		lowest = math.min(lowest, getLevel(parent) or 0)
+	end
+	return lowest == math.huge and 0 or lowest
+end
 
 -- SkillConfig.IsHybrid() - check whether a weapon is a hybrid
 -- @weaponName: the weapon name

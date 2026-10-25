@@ -90,7 +90,8 @@ function module.ServerCheck(plr)
 	end
 
 	local decision
-	local isBusy = false
+	-- E is not a juggle option. Only M1 and M2 work in the air hang.
+	local isBusy = char:GetAttribute("Launched") == true
 
 	local function getEquippedTool()
 		local currentCharacter = plr.Character

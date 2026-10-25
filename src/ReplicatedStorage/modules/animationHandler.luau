@@ -430,17 +430,22 @@ local AnimationIdsToPreload = {
 	"rbxassetid://115237120299356", -- EAtk.
 	"rbxassetid://115983114799315", -- SpAtk2.
 
-	-- Scythe.
-	"rbxassetid://85617413780831", -- Atk1.
-	"rbxassetid://100835881970712", -- Atk2.
-	"rbxassetid://85617413780831", -- Atk3.
-	"rbxassetid://91201840746245", -- Atk4.
-	"rbxassetid://124209719397794", -- Atk5.
-	"rbxassetid://104237193184444", -- Lunge [Atk6].
-	"rbxassetid://125596523289062", -- Air [Atk7].
-	"rbxassetid://128904437387172", -- E.
+	-- Scythe. These IDs follow WeaponConfig.Scythe.client.
+	"rbxassetid://114086745683250", -- Wraith Rise.
+	"rbxassetid://111330913878227", -- Soul Hook.
+	"rbxassetid://134609161275912", -- Last Harvest.
+	"rbxassetid://126088969753717", -- Atk1.
+	"rbxassetid://96445225762196", -- Atk2.
+	"rbxassetid://91896980557009", -- Atk3.
+	"rbxassetid://124620041655915", -- Atk4.
+	"rbxassetid://104237193184444", -- Lunge [Atk5].
+	"rbxassetid://125596523289062", -- Air [Atk6].
+	"rbxassetid://104185970724824", -- M2.
+	"rbxassetid://83720949515827", -- E.
 
 	-- Guandao.
+	"rbxassetid://82285313584065", -- Atk1 and Atk3.
+	"rbxassetid://82661079692126", -- Atk2 and Atk4.
 	"rbxassetid://124210375406879", -- S1.
 	"rbxassetid://100711039492817", -- S2.
 	"rbxassetid://72337130586284", -- S3.

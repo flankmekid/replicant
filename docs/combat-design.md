@@ -73,17 +73,40 @@ to one behavior.
 
 ## Uppercut and juggle
 
-The uppercut (slide + M1) lifts the attacker and the victim into a short hang. The
-attacker can then follow with an M1 string, E, or M2 while both are in the air.
+The uppercut (slide + M1) lifts the attacker and the victim into a hang. The attacker
+can then follow with an M1 string or an M2 while both are in the air. E is not a juggle
+option, and the server declines it during the hang.
 
-- The hang is a real hold against gravity for `launchWindow`, not a one-frame pop.
-- Both fighters get the `Launched` attribute for the hang. With it, M1 uses the
-  ground combo in the air instead of the aerial attack.
-- The victim is held in a stun that can be hit. The victim is not ragdolled, because a
-  ragdoll falls out of hitboxes and cannot be juggled cleanly.
-- The attacker rises only when the uppercut connects. A whiffed uppercut is a
-  committed swing that missed and can be punished like any M1. The attacker and the
-  victim always leave the ground together.
+The server owns the juggle (`juggles` in CombatCore). It holds both fighters with
+AlignPositions, sets the `Launched` attribute on both, and runs the timer. No client
+decides when the hang starts or ends.
+
+- **Rise.** The attacker's client hops at the uppercut hitbox (`HopSpeed`), so the
+  attacker leaves the ground with the victim without waiting for a round trip. On a
+  hit, the server holds both at one shared apex, `RiseHeight` above the attacker's
+  footing at the start of the swing. On a whiff the hop lands at once, so a whiffed
+  uppercut is still a committed swing that can be punished.
+- **Hold.** The victim is held `Offset` studs in front of the attacker. The attacker's
+  hold covers only the height, so the attacker can still move sideways to keep spacing.
+- **Length.** Each swing in the juggle holds the hang through its own windup. Each
+  landed hit on the victim holds it for `HangWindow` more, and puts the victim back in
+  front of the attacker. The juggle lasts as long as the attacker keeps landing hits.
+- **End.** A swing that misses the victim drops both fighters. So does a parry on the
+  attacker, a stun on the attacker, a burst from the victim (it clears the victim's
+  stun), a down, a ragdoll, a death, or the timer running out.
+- **Ender.** The uppercut resets `Combo`, so the air string is always a fresh count.
+  The last hit (`maxCombo`) spikes the victim down (`SpikeSpeed`, `SpikeStun`) and
+  ends the juggle. An M2 in the juggle does the same spike at any point in the string.
+- **No knockback in the air.** Air hits on the victim skip `ApplyKnockback`, because its
+  BodyVelocity fights the hold and drops the victim out of reach.
+- **Move type.** With `Launched`, M1 uses the ground combo in the air instead of the
+  air attack. The server picks the air attack only from the client's `AirLunge`
+  SubType, never from Freefall, because the client and the server see `Launched` at
+  different times. Right after an uppercut, the client also treats itself as Launched
+  for a moment, to cover the time before the attribute replicates.
+- The victim is stunned and can be hit. The victim is not ragdolled, because a ragdoll
+  falls out of hitboxes and cannot be juggled cleanly. The victim can still parry,
+  which is allowed during stun, or burst out.
 
 ## Running attack
 
