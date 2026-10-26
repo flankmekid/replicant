@@ -135,7 +135,7 @@ gui.Parent = playerGui
 local panel = Instance.new("Frame")
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
 panel.Position = UDim2.fromScale(0.5, 0.5)
-panel.Size = UDim2.fromOffset(340, 630)
+panel.Size = UDim2.fromOffset(340, 668)
 panel.BackgroundColor3 = C.panel
 panel.BackgroundTransparency = 0.08
 panel.BorderSizePixel = 0
@@ -365,6 +365,7 @@ toggle("ShowCurrency", "Liturgy and shards", true)
 toggle("ShowXPBar", "Weapon XP bar", true)
 toggle("ShowZoneBanners", "Zone names", true)
 toggle("ShowPeriodBanners", "Night and dawn banners", true)
+toggle("ShowClock", "Clock and moon", true)
 section("COMBAT")
 toggle("DamageNumbers", "Damage numbers")
 toggle("CameraShake", "Camera shake")

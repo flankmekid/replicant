@@ -50,6 +50,19 @@ local merchant: Model? = nil
 local lastSpot: BasePart? = nil
 local campLights: { PointLight } = {}
 
+-- The purchase sound of every shop in the game, from the buyer.
+local function playPurchaseSound(player: Player)
+	local torso = player.Character and player.Character:FindFirstChild("Torso")
+	if not torso then
+		return
+	end
+	local sound = Instance.new("Sound")
+	sound.SoundId = "rbxassetid://10066947742"
+	sound.Parent = torso
+	sound:Play()
+	game:GetService("Debris"):AddItem(sound, 2)
+end
+
 local function tell(player: Player, title: string, body: string?)
 	WorldEvents.Announce(title, body, color, { player }, "Void")
 end
@@ -342,6 +355,7 @@ shopRemote.OnServerInvoke = function(
 		warn(`[VoidShopServer] Could not give {item.Id} to {player.Name}. Refunded.`)
 		return snapshot(player, false, "Something went wrong. Your shards are back.")
 	end
+	playPurchaseSound(player)
 	return snapshot(player, true, nil)
 end
 

@@ -22,6 +22,7 @@ local hudKeys = {
 	"ShowXPBar",
 	"ShowZoneBanners",
 	"ShowPeriodBanners",
+	"ShowClock",
 }
 
 local function attributeName(key: string): string

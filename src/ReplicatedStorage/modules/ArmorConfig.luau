@@ -120,8 +120,10 @@ module.Armors = {
 	},
 	["Riftwalker"] = {
 		DisplayName = "Riftwalker",
-		ShirtID = "rbxassetid://12580855503",
-		PantsID = "rbxassetid://127063680664810",
+		-- Clothing IDs are the texture inside a catalog item, not the item: shirt
+		-- 12580855503 holds 12580855450, and pants 127063680664810 hold 134525271823086.
+		ShirtID = "rbxassetid://12580855450",
+		PantsID = "rbxassetid://134525271823086",
 		HPBuff = 1.3,
 		DefBuff = 0.95,
 		DmgBuff = 1.2,
@@ -129,8 +131,9 @@ module.Armors = {
 	},
 	["Hollow Sovereign"] = {
 		DisplayName = "Hollow Sovereign",
-		ShirtID = "rbxassetid://12580855503",
-		PantsID = "rbxassetid://12580857207",
+		-- Shirt 12580855503 holds 12580855450, and pants 12580857207 hold 12580857192.
+		ShirtID = "rbxassetid://12580855450",
+		PantsID = "rbxassetid://12580857192",
 		HPBuff = 1.45,
 		DefBuff = 0.9,
 		DmgBuff = 1.3,

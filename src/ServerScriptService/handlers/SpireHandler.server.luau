@@ -442,10 +442,32 @@ local function armorSnapshot(player, ok, reason)
 			end
 		end
 	end
+	-- The Void armors the player does not own yet, so the armory can show them locked,
+	-- with their price. Equip and Transmog still need ownership.
+	local locked = {}
+	for name, cfg in pairs(ArmorConfig.Armors) do
+		if cfg.ShardCost and not armors[name] then
+			table.insert(locked, name)
+			armors[name] = {
+				DisplayName = cfg.DisplayName or name,
+				HPBuff = cfg.HPBuff,
+				DefBuff = cfg.DefBuff,
+				DmgBuff = cfg.DmgBuff,
+				ShirtID = cfg.ShirtID,
+				PantsID = cfg.PantsID,
+				Locked = true,
+				ShardCost = cfg.ShardCost,
+			}
+		end
+	end
+	table.sort(locked, function(a, b)
+		return ArmorConfig.Armors[a].ShardCost < ArmorConfig.Armors[b].ShardCost
+	end)
 	return {
 		ok = ok,
 		reason = (not ok) and reason or nil,
 		owned = owned,
+		locked = locked,
 		armors = armors,
 		currentArmor = DataManager.GetCurrentArmor(player),
 		currentVanity = DataManager.GetCurrentVanity(player),

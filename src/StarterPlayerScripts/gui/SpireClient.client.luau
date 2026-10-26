@@ -1102,6 +1102,19 @@ local function refreshArmoryButtons()
 	if not armorySelected or not armorySnapshot then
 		return
 	end
+
+	-- A Void armor the player does not own can be looked at, not worn.
+	local selectedInfo = armorySnapshot.armors[armorySelected]
+	if selectedInfo and selectedInfo.Locked then
+		for _, button in ipairs({ armoryEquipBtn, armoryTransmogBtn }) do
+			button.AutoButtonColor = false
+			button.BackgroundColor3 = colorBtnNormal
+			button.TextColor3 = colorMuted
+		end
+		armoryEquipBtn.Text = "Locked"
+		armoryTransmogBtn.Text = selectedInfo.ShardCost .. " Void Shards"
+		return
+	end
 	local isStats = (armorySnapshot.currentArmor == armorySelected)
 	local vanity = armorySnapshot.currentVanity or armorySnapshot.currentArmor
 	local isVanity = (vanity == armorySelected)
@@ -1151,7 +1164,9 @@ local function selectArmor(armorName)
 		info.HPBuff or 1,
 		info.DefBuff or 1,
 		info.DmgBuff or 1
-	)
+	) .. (if info.Locked
+		then "\n\nSold for Void Shards by the\nVoid Merchant and the Void tab."
+		else "")
 	ensureArmoryStand()
 	dressStand(armorName)
 	refreshArmoryButtons()
@@ -1302,7 +1317,10 @@ buildArmoryPanel = function()
 	tc.Parent = armoryTransmogBtn
 
 	armoryEquipBtn.MouseButton1Click:Connect(function()
-		if not armorySelected then
+		local selectedInfo = armorySelected
+			and armorySnapshot
+			and armorySnapshot.armors[armorySelected]
+		if not armorySelected or (selectedInfo and selectedInfo.Locked) then
 			return
 		end
 		local snap = ArmorAction:InvokeServer("Equip", armorySelected)
@@ -1313,7 +1331,10 @@ buildArmoryPanel = function()
 		end
 	end)
 	armoryTransmogBtn.MouseButton1Click:Connect(function()
-		if not armorySelected then
+		local selectedInfo = armorySelected
+			and armorySnapshot
+			and armorySnapshot.armors[armorySelected]
+		if not armorySelected or (selectedInfo and selectedInfo.Locked) then
 			return
 		end
 		local snap = ArmorAction:InvokeServer("Transmog", armorySelected)
@@ -1362,6 +1383,49 @@ refreshArmoryPanel = function(snap)
 		btn.TextXAlignment = Enum.TextXAlignment.Left
 		btn.TextTruncate = Enum.TextTruncate.AtEnd
 		btn.LayoutOrder = i
+		btn.Parent = armoryListFrame
+		local bc = Instance.new("UICorner")
+		bc.CornerRadius = UDim.new(0, 6)
+		bc.Parent = btn
+
+		btn.MouseEnter:Connect(function()
+			if armorySelected ~= name then
+				btn.BackgroundColor3 = colorBtnHover
+			end
+		end)
+		btn.MouseLeave:Connect(function()
+			if armorySelected ~= name then
+				btn.BackgroundColor3 = colorBtnNormal
+			end
+		end)
+		btn.MouseButton1Click:Connect(function()
+			selectArmor(name)
+		end)
+
+		armoryListButtons[name] = btn
+	end
+
+	-- The Void armors the player can still buy, dimmed, so they can be seen on the stand.
+	for i, name in ipairs((snap and snap.locked) or {}) do
+		local info = snap.armors[name]
+		local btn = Instance.new("TextButton")
+		btn.Name = name
+		btn.Size = UDim2.new(1, -4, 0, 36)
+		btn.BackgroundColor3 = colorBtnNormal
+		btn.BackgroundTransparency = 0.4
+		btn.BorderSizePixel = 0
+		btn.AutoButtonColor = false
+		btn.Text = "  "
+			.. ((info and info.DisplayName) or name)
+			.. "   ("
+			.. info.ShardCost
+			.. " shards)"
+		btn.TextColor3 = colorMuted
+		btn.TextSize = 13
+		btn.Font = Enum.Font.Merriweather
+		btn.TextXAlignment = Enum.TextXAlignment.Left
+		btn.TextTruncate = Enum.TextTruncate.AtEnd
+		btn.LayoutOrder = #owned + i
 		btn.Parent = armoryListFrame
 		local bc = Instance.new("UICorner")
 		bc.CornerRadius = UDim.new(0, 6)

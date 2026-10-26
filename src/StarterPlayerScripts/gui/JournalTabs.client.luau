@@ -1,12 +1,12 @@
 --!strict
 -- SPDX-License-Identifier: MIT
 --
--- Turns the Journal into a window with four tabs in its header: Quests, Titles,
--- Mastery, and Lore. QuestClient still opens and closes the Journal and fills the
--- Quests tab. This script makes a page frame for each of the other tabs (TitlesPage,
--- MasteryPage, and LorePage, in the JournalFrame), which TitleSelector, ChronicleUI,
--- and LoreClient fill, and
--- shows the page of the chosen tab. The chosen tab is in the Tab attribute of the
+-- Turns the Journal into a window with five tabs in its header: Quests, Titles,
+-- Mastery, Lore, and Stats. QuestClient still opens and closes the Journal and fills
+-- the Quests tab. This script makes a page frame for each of the other tabs
+-- (TitlesPage, MasteryPage, LorePage, and StatsPage, in the JournalFrame), which
+-- TitleSelector, ChronicleUI, LoreClient, and StatsClient fill, and shows the page of
+-- the chosen tab. The chosen tab is in the Tab attribute of the
 -- JournalFrame, and it stays chosen while the Journal is closed.
 
 local Players = game:GetService("Players")
@@ -18,7 +18,7 @@ local header = journalFrame:WaitForChild("Header") :: GuiObject
 local questList = journalFrame:WaitForChild("QuestList") :: GuiObject
 local questDetail = journalFrame:WaitForChild("QuestDetail") :: GuiObject
 
-local tabs = { "Quests", "Titles", "Mastery", "Lore" }
+local tabs = { "Quests", "Titles", "Mastery", "Lore", "Stats" }
 
 -- The header title colors: the chosen tab takes the old JOURNAL title color.
 local selectedColor = Color3.fromRGB(255, 201, 162)
@@ -35,7 +35,7 @@ local pageArea = {
 
 local pages: { [string]: GuiObject } = {}
 
-for _, name in ipairs({ "Titles", "Mastery", "Lore" }) do
+for _, name in ipairs({ "Titles", "Mastery", "Lore", "Stats" }) do
 	local page = Instance.new("Frame")
 	page.Name = name .. "Page"
 	page.Position = pageArea.position

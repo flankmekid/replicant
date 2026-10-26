@@ -33,6 +33,8 @@ local expandKey = Enum.KeyCode.M
 -- The docked size and corner match the INDEX list, which moves down under the map.
 local dockedSize = 250
 local dockedMargin = 20
+-- The docked map sits below the clock bar (ClockClient), which takes the top corner.
+local dockedTop = dockedMargin + 32
 local indexGap = 12
 -- The expanded map takes this share of the shorter side of the screen.
 local expandedShare = 0.8
@@ -95,7 +97,7 @@ gui.Parent = playerGui
 local frame = Instance.new("Frame")
 frame.Name = "Minimap"
 frame.AnchorPoint = Vector2.new(1, 0)
-frame.Position = UDim2.new(1, -dockedMargin, 0, dockedMargin)
+frame.Position = UDim2.new(1, -dockedMargin, 0, dockedTop)
 frame.Size = UDim2.fromOffset(dockedSize, dockedSize)
 frame.BackgroundColor3 = C.bg
 frame.BackgroundTransparency = 0.35
@@ -743,7 +745,7 @@ local function placeIndexList()
 		return
 	end
 	local docked = frame.Visible and not expanded
-	local top = if docked then dockedMargin + dockedSize + indexGap else dockedMargin
+	local top = if docked then dockedTop + dockedSize + indexGap else dockedTop
 	TweenService:Create(container, TweenInfo.new(moveTime), {
 		Position = UDim2.new(1, -dockedMargin, 0, top),
 	}):Play()
@@ -763,7 +765,7 @@ local function placeFrame()
 	else
 		frame.AnchorPoint = Vector2.new(1, 0)
 		TweenService:Create(frame, info, {
-			Position = UDim2.new(1, -dockedMargin, 0, dockedMargin),
+			Position = UDim2.new(1, -dockedMargin, 0, dockedTop),
 			Size = UDim2.fromOffset(dockedSize, dockedSize),
 		}):Play()
 		expandIcon.Size = UDim2.fromScale(0.4, 0.4)

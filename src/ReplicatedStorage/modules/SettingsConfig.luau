@@ -25,6 +25,7 @@ SettingsConfig.Definitions = {
 	ShowXPBar = { Kind = "boolean", Default = true },
 	ShowZoneBanners = { Kind = "boolean", Default = true },
 	ShowPeriodBanners = { Kind = "boolean", Default = true },
+	ShowClock = { Kind = "boolean", Default = true },
 
 	-- Combat.
 	DamageNumbers = { Kind = "boolean", Default = true },

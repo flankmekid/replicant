@@ -382,6 +382,27 @@ local function removeCache()
 	WorldEvents.RemoveMarker(cacheMarkerId)
 end
 
+-- The rise chime with a magic shimmer, from the player who seals the cache.
+local function playSealSounds(character: Model)
+	local torso = character:FindFirstChild("Torso")
+	local sounds = ReplicatedStorage:FindFirstChild("assets")
+		and ReplicatedStorage.assets:FindFirstChild("sounds")
+	if not torso or not sounds then
+		return
+	end
+	local shimmer = sounds:FindFirstChild("magic")
+		and sounds.magic:FindFirstChild("excUlt")
+		and sounds.magic.excUlt:FindFirstChild("Shining")
+	for _, template in ipairs({ sounds:FindFirstChild("Rise"), shimmer }) do
+		if template and template:IsA("Sound") then
+			local sound = template:Clone()
+			sound.Parent = torso
+			sound:Play()
+			game:GetService("Debris"):AddItem(sound, math.max(sound.TimeLength, 3) + 1)
+		end
+	end
+end
+
 local function sealCache(player: Player, spire)
 	if cache.bearer ~= player or cache.sealed then
 		return
@@ -404,6 +425,7 @@ local function sealCache(player: Player, spire)
 	IchorDrops.Give(player, ichor, spirePart and spirePart.Position)
 	DataManager.AddLiturgy(player, Config.SealLiturgy)
 	removeCache()
+	playSealSounds(character)
 	announce(`{player.DisplayName} Sealed the Rift`, `At the {spire.Name}.`)
 	signalRiftCleared({ player })
 end
