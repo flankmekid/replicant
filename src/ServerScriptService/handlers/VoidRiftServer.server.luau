@@ -1,0 +1,697 @@
+-- SPDX-License-Identifier: MIT
+--
+-- Runs the Void Rift event. About once per day-night cycle, and soon after a full moon
+-- rises, a rift opens at one of the sites in workspace.Spawners.VoidRifts:
+--
+--   1. Warning: every player gets a banner and a map marker.
+--   2. Waiting: the rift waits for a player to come close, or collapses.
+--   3. Waves: voidtouched mobs, which always give Void Ichor.
+--   4. Warden: a boss guards the rift.
+--   5. Cache: the Warden drops the Rift Cache. Whoever takes it is the Bearer: slowed,
+--      marked, and unable to rest or travel. The Bearer seals it at any spire they are
+--      attuned to, for Ichor and Liturgy. A Bearer who goes down drops it.
+--
+-- VoidRiftConfig holds the tuning. Set the ForceRift attribute on this script to open
+-- a rift at once, for testing.
+
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
+local ServerStorage = game:GetService("ServerStorage")
+local Workspace = game:GetService("Workspace")
+
+local MobAI = require(ServerScriptService.ai.MobAI)
+local BossAI = require(ServerScriptService.ai.BossAI)
+local WorldEvents = require(ServerScriptService.modules.WorldEvents)
+local DataManager = require(ServerScriptService.modules.dataManager)
+local SpeedService = require(ServerScriptService.modules.SpeedService)
+local Config = require(ServerScriptService.modules.VoidRiftConfig)
+local ZoneConfig = require(ReplicatedStorage.modules.ZoneConfig)
+local SpireConfig = require(ReplicatedStorage.SpireSystem.SpireConfig)
+
+local sitesFolder = Workspace:WaitForChild("Spawners"):WaitForChild("VoidRifts")
+local aliveFolder = Workspace:WaitForChild("plrManager"):WaitForChild("alive")
+
+local sealPromptTag = "RiftSealPrompt"
+local riftMarkerId = "VoidRift"
+local cacheMarkerId = "RiftCache"
+local bearerSpeedSource = "RiftBearer"
+local tickRate = 1
+
+type RiftMob = { mob: any, isBoss: boolean }
+
+type Rift = {
+	ground: Vector3,
+	zoneTitle: string,
+	mobs: { RiftMob },
+	fx: Folder,
+	lastPlayerSeen: number,
+}
+
+local activeRift: Rift? = nil
+local lastSite: BasePart? = nil
+local nextRiftAt = os.clock() + math.random(Config.FirstRiftDelay[1], Config.FirstRiftDelay[2])
+local nightWaitSince: number? = nil
+
+-- The cache is in the world (part), carried (bearer), or gone (both nil).
+local cache = {
+	part = nil :: BasePart?,
+	bearer = nil :: Player?,
+	carried = nil :: BasePart?,
+	lastPosition = Vector3.zero,
+	connections = {} :: { RBXScriptConnection },
+	sealed = false,
+}
+
+local function rollRange(range: { number }): number
+	return math.random(range[1], range[2])
+end
+
+local function groundAt(position: Vector3, ignore: { Instance }?): Vector3
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local excluded: { Instance } = { sitesFolder, aliveFolder }
+	local locations = Workspace:FindFirstChild("Locations")
+	if locations then
+		table.insert(excluded, locations)
+	end
+	for _, instance in ipairs(ignore or {}) do
+		table.insert(excluded, instance)
+	end
+	params.FilterDescendantsInstances = excluded
+	params.RespectCanCollide = true
+	local result =
+		Workspace:Raycast(position + Vector3.new(0, 60, 0), Vector3.new(0, -400, 0), params)
+	return result and result.Position or position
+end
+
+local function zoneTitleAt(position: Vector3): string
+	local locations = Workspace:FindFirstChild("Locations")
+	if not locations then
+		return "the wilds"
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { locations }
+	local result = Workspace:Raycast(position, Vector3.new(0, 1000, 0), params)
+	local zone = result and ZoneConfig.zones[result.Instance.Name]
+	return zone and zone.title or "the wilds"
+end
+
+local function rootOf(player: Player): BasePart?
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") and character:IsDescendantOf(aliveFolder) then
+		return root
+	end
+	return nil
+end
+
+local function anyPlayerNear(position: Vector3, radius: number): boolean
+	for _, player in ipairs(Players:GetPlayers()) do
+		local root = rootOf(player)
+		if root and (root.Position - position).Magnitude <= radius then
+			return true
+		end
+	end
+	return false
+end
+
+local function topDamageDealer(mob): Player?
+	local best, bestDamage = nil, 0
+	for _, entry in pairs(mob.DamageLog or {}) do
+		if entry.Damage > bestDamage and entry.Player.Parent then
+			best, bestDamage = entry.Player, entry.Damage
+		end
+	end
+	return best
+end
+
+local function makeVoidPart(name: string, size: Vector3, shape: Enum.PartType): Part
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Shape = shape
+	part.Size = size
+	part.Material = Enum.Material.Neon
+	part.Color = Config.Color
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanTouch = false
+	part.CastShadow = false
+	return part
+end
+
+local function buildRiftFx(ground: Vector3): Folder
+	local folder = Instance.new("Folder")
+	folder.Name = "VoidRift"
+
+	local template = ServerStorage:FindFirstChild("RiftAssets")
+	template = template and template:FindFirstChild("Rift")
+	if template and template:IsA("Model") then
+		local model = template:Clone()
+		model:PivotTo(CFrame.new(ground))
+		model.Parent = folder
+	else
+		local core = makeVoidPart("Core", Vector3.new(16, 16, 16), Enum.PartType.Ball)
+		core.CanQuery = false
+		core.CFrame = CFrame.new(ground + Vector3.new(0, 10, 0))
+		core.Parent = folder
+		local light = Instance.new("PointLight")
+		light.Color = Config.Color
+		light.Range = 60
+		light.Brightness = 3
+		light.Parent = core
+	end
+
+	-- The beam marks the rift from far away.
+	local beam = makeVoidPart("Beam", Vector3.new(1200, 8, 8), Enum.PartType.Cylinder)
+	beam.CanQuery = false
+	beam.Transparency = 0.35
+	beam.CFrame = CFrame.new(ground + Vector3.new(0, 600, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	beam.Parent = folder
+
+	folder.Parent = Workspace
+	return folder
+end
+
+local function addVoidHighlight(model: Instance)
+	local highlight = Instance.new("Highlight")
+	highlight.Name = "Voidtouched"
+	highlight.FillColor = Config.Color
+	highlight.FillTransparency = 0.75
+	highlight.OutlineColor = Config.Color
+	highlight.Parent = model
+end
+
+local function spawnVoidtouched(rift: Rift, mobName: string, isBoss: boolean)
+	local angle = math.random() * math.pi * 2
+	local distance = math.random() * Config.SpawnRadius
+	local offset = Vector3.new(math.cos(angle) * distance, 0, math.sin(angle) * distance)
+	local spawnCFrame =
+		CFrame.new(groundAt(rift.ground + offset, { rift.fx }) + Vector3.new(0, 3, 0))
+
+	local mob = if isBoss
+		then BossAI.Spawn(mobName, spawnCFrame)
+		else MobAI.Spawn(mobName, spawnCFrame)
+	if not mob then
+		warn(`[VoidRiftServer] Could not spawn {mobName} for the rift.`)
+		return nil
+	end
+	-- A rift mob never comes back.
+	mob.Respawn = nil
+
+	local humanoid = mob.Model:FindFirstChildOfClass("Humanoid")
+	local mult = if isBoss then Config.WardenHealthMult else Config.MobHealthMult
+	humanoid.MaxHealth *= mult
+	humanoid.Health = humanoid.MaxHealth
+	mob.Model:SetAttribute("Voidtouched", true)
+	addVoidHighlight(mob.Model)
+
+	if not isBoss then
+		humanoid.Died:Once(function()
+			local dealer = topDamageDealer(mob)
+			if dealer then
+				DataManager.AddIchor(dealer, rollRange(Config.MobIchor))
+			end
+		end)
+	end
+
+	table.insert(rift.mobs, { mob = mob, isBoss = isBoss })
+	return mob
+end
+
+local function livingMobs(rift: Rift): number
+	local count = 0
+	for _, entry in ipairs(rift.mobs) do
+		if not entry.mob.Dead then
+			count += 1
+		end
+	end
+	return count
+end
+
+local function clearMobs(rift: Rift)
+	for _, entry in ipairs(rift.mobs) do
+		if entry.isBoss then
+			BossAI.Despawn(entry.mob)
+		else
+			MobAI.Despawn(entry.mob)
+		end
+	end
+	table.clear(rift.mobs)
+end
+
+-- Returns true once no player has been near the rift for AbandonTime.
+local function isAbandoned(rift: Rift): boolean
+	if anyPlayerNear(rift.ground, Config.LeashRadius) then
+		rift.lastPlayerSeen = os.clock()
+		return false
+	end
+	return os.clock() - rift.lastPlayerSeen > Config.AbandonTime
+end
+
+local function setSealPromptsEnabled(enabled: boolean)
+	for _, prompt in ipairs(CollectionService:GetTagged(sealPromptTag)) do
+		(prompt :: ProximityPrompt).Enabled = enabled
+	end
+end
+
+local spawnCacheAt
+
+local function clearBearer()
+	local player = cache.bearer
+	for _, connection in ipairs(cache.connections) do
+		connection:Disconnect()
+	end
+	table.clear(cache.connections)
+	if cache.carried then
+		cache.carried:Destroy()
+		cache.carried = nil
+	end
+	cache.bearer = nil
+	setSealPromptsEnabled(false)
+
+	local character = player and player.Character
+	if character then
+		character:SetAttribute("RiftBearer", nil)
+		local highlight = character:FindFirstChild("RiftBearerHighlight")
+		if highlight then
+			highlight:Destroy()
+		end
+		SpeedService.Pop(character, bearerSpeedSource)
+	end
+end
+
+local function dropCache(reason: string)
+	if not cache.bearer then
+		return
+	end
+	local name = cache.bearer.DisplayName
+	local position = cache.lastPosition
+	clearBearer()
+	spawnCacheAt(groundAt(position))
+	WorldEvents.Announce("The Cache Has Fallen", `{name} {reason}. It lies open.`, Config.Color)
+end
+
+local function setBearer(player: Player)
+	local character = player.Character :: Model
+	local humanoid = character:FindFirstChildOfClass("Humanoid") :: Humanoid
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart
+	local torso = (character:FindFirstChild("Torso") or root) :: BasePart
+
+	cache.bearer = player
+	cache.lastPosition = root.Position
+	character:SetAttribute("RiftBearer", true)
+
+	local carried = makeVoidPart("RiftCache", Vector3.new(1.6, 1.6, 1.6), Enum.PartType.Block)
+	carried.Anchored = false
+	carried.Massless = true
+	carried.CanQuery = false
+	carried.CFrame = torso.CFrame * CFrame.new(0, 0.4, 1.1) * CFrame.Angles(0, math.rad(45), 0)
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = torso
+	weld.Part1 = carried
+	weld.Parent = carried
+	carried.Parent = character
+	cache.carried = carried
+
+	local highlight = Instance.new("Highlight")
+	highlight.Name = "RiftBearerHighlight"
+	highlight.FillColor = Config.Color
+	highlight.FillTransparency = 0.8
+	highlight.OutlineColor = Config.Color
+	highlight.Parent = character
+
+	SpeedService.Push(
+		character,
+		bearerSpeedSource,
+		SpeedService.GetFullSpeed(character) * Config.BearerSpeedMult,
+		SpeedService.Priority.DEBUFF
+	)
+
+	table.insert(
+		cache.connections,
+		character:GetAttributeChangedSignal("Downed"):Connect(function()
+			if character:GetAttribute("Downed") then
+				dropCache("went down")
+			end
+		end)
+	)
+	table.insert(
+		cache.connections,
+		humanoid.Died:Connect(function()
+			dropCache("fell")
+		end)
+	)
+	-- Resting, the menu, and a respawn all take the body out of the alive folder.
+	table.insert(
+		cache.connections,
+		character.AncestryChanged:Connect(function()
+			if not character:IsDescendantOf(aliveFolder) then
+				dropCache("let go of it")
+			end
+		end)
+	)
+
+	setSealPromptsEnabled(true)
+	WorldEvents.Announce(
+		`{player.DisplayName} Bears the Cache`,
+		"Stop them before they reach a spire.",
+		Config.Color
+	)
+end
+
+local function takeCache(player: Player)
+	if cache.bearer or not cache.part then
+		return
+	end
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not rootOf(player) or not humanoid or humanoid.Health <= 0 then
+		return
+	end
+	if (character :: Model):GetAttribute("Downed") then
+		return
+	end
+	cache.part:Destroy()
+	cache.part = nil
+	setBearer(player)
+end
+
+spawnCacheAt = function(position: Vector3)
+	local part = makeVoidPart("RiftCache", Vector3.new(3, 3, 3), Enum.PartType.Block)
+	part.CFrame = CFrame.new(position + Vector3.new(0, 2.5, 0))
+		* CFrame.Angles(math.rad(45), 0, math.rad(45))
+
+	local light = Instance.new("PointLight")
+	light.Color = Config.Color
+	light.Range = 24
+	light.Brightness = 2
+	light.Parent = part
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = "Take"
+	prompt.ObjectText = "Rift Cache"
+	prompt.HoldDuration = Config.TakeHold
+	prompt.MaxActivationDistance = 10
+	prompt.RequiresLineOfSight = false
+	prompt.Triggered:Connect(takeCache)
+	prompt.Parent = part
+
+	part.Parent = Workspace
+	cache.part = part
+	cache.lastPosition = position
+	WorldEvents.SetMarker(
+		cacheMarkerId,
+		{ Title = "Rift Cache", Position = position, Color = Config.Color }
+	)
+end
+
+local function removeCache()
+	if cache.bearer then
+		clearBearer()
+	end
+	if cache.part then
+		cache.part:Destroy()
+		cache.part = nil
+	end
+	WorldEvents.RemoveMarker(cacheMarkerId)
+end
+
+local function sealCache(player: Player, spire)
+	if cache.bearer ~= player or cache.sealed then
+		return
+	end
+	local character = player.Character
+	if not character or character:GetAttribute("Downed") then
+		return
+	end
+	if not DataManager.IsAttuned(player, spire.Id) then
+		WorldEvents.Announce(
+			"Not Attuned",
+			"Seal the cache at a spire you are attuned to.",
+			Config.Color,
+			{ player }
+		)
+		return
+	end
+
+	cache.sealed = true
+	local ichor = rollRange(Config.SealIchor)
+	if WorldEvents.IsFullMoon() then
+		ichor *= 2
+	end
+	DataManager.AddIchor(player, ichor)
+	DataManager.AddLiturgy(player, Config.SealLiturgy)
+	removeCache()
+	WorldEvents.Announce(
+		`{player.DisplayName} Sealed the Rift`,
+		`At the {spire.Name}.`,
+		Config.Color
+	)
+end
+
+local function createSealPrompts()
+	for _, spire in ipairs(SpireConfig.Spires) do
+		local part = Workspace:FindFirstChild(spire.PartName, true)
+		if not part or not part:IsA("BasePart") then
+			warn(`[VoidRiftServer] No part named {spire.PartName} for a seal prompt.`)
+			continue
+		end
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.Name = "RiftSealPrompt"
+		prompt.ActionText = "Seal the Rift Cache"
+		prompt.ObjectText = spire.Name
+		prompt.HoldDuration = Config.SealHold
+		-- E is the spire's own prompt.
+		prompt.KeyboardKeyCode = Enum.KeyCode.F
+		prompt.MaxActivationDistance = 16
+		prompt.RequiresLineOfSight = false
+		prompt.Enabled = false
+		prompt.Triggered:Connect(function(player)
+			sealCache(player, spire)
+		end)
+		prompt.Parent = part
+		CollectionService:AddTag(prompt, sealPromptTag)
+	end
+end
+
+local function pickSite(): BasePart?
+	local sites = {}
+	for _, child in ipairs(sitesFolder:GetChildren()) do
+		if child:IsA("BasePart") and child ~= lastSite then
+			table.insert(sites, child)
+		end
+	end
+	if #sites == 0 then
+		return lastSite
+	end
+	return sites[math.random(1, #sites)]
+end
+
+local function endRift(rift: Rift, title: string?, body: string?)
+	clearMobs(rift)
+	removeCache()
+	rift.fx:Destroy()
+	WorldEvents.RemoveMarker(riftMarkerId)
+	if title then
+		WorldEvents.Announce(title, body, Config.Color)
+	end
+	activeRift = nil
+	nextRiftAt = os.clock() + rollRange(Config.RiftGap)
+end
+
+-- Waits up to timeout seconds for done() to be true. Returns false if the rift was
+-- abandoned or the time ran out.
+local function waitFor(rift: Rift, timeout: number, done: () -> boolean): boolean
+	local started = os.clock()
+	while not done() do
+		if os.clock() - started > timeout or isAbandoned(rift) then
+			return false
+		end
+		task.wait(tickRate)
+	end
+	return true
+end
+
+local function runRift()
+	local site = pickSite()
+	if not site then
+		warn("[VoidRiftServer] workspace.Spawners.VoidRifts has no site parts.")
+		nextRiftAt = os.clock() + rollRange(Config.RiftGap)
+		return
+	end
+	lastSite = site
+
+	local ground = groundAt(site.Position)
+	local rift: Rift = {
+		ground = ground,
+		zoneTitle = zoneTitleAt(ground),
+		mobs = {},
+		fx = buildRiftFx(ground),
+		lastPlayerSeen = os.clock(),
+	}
+	activeRift = rift
+	cache.sealed = false
+
+	WorldEvents.SetMarker(riftMarkerId, {
+		Title = "Void Rift",
+		Position = ground,
+		Color = Config.Color,
+		Radius = Config.MarkerRadius,
+	})
+	WorldEvents.Announce("A Rift Tears Open", `Over {rift.zoneTitle}.`, Config.Color)
+	task.wait(Config.WarningTime)
+
+	local started = os.clock()
+	while not anyPlayerNear(ground, Config.EngageRadius) do
+		if os.clock() - started > Config.WaitForPlayersTime then
+			endRift(rift, "The Rift Collapses", "No one answered it.")
+			return
+		end
+		task.wait(2)
+	end
+	rift.lastPlayerSeen = os.clock()
+
+	for _, wave in ipairs(Config.Waves) do
+		for _, group in ipairs(wave) do
+			for _ = 1, group[2] do
+				spawnVoidtouched(rift, group[1], false)
+			end
+		end
+		local cleared = waitFor(rift, Config.WaveTimeout, function()
+			return livingMobs(rift) == 0
+		end)
+		if not cleared and isAbandoned(rift) then
+			endRift(rift, "The Rift Collapses", "It was left to close on its own.")
+			return
+		end
+		task.wait(Config.WaveBreak)
+	end
+
+	local warden = spawnVoidtouched(rift, Config.WardenMob, true)
+	if not warden then
+		endRift(rift, "The Rift Collapses", nil)
+		return
+	end
+	local wardenHumanoid = warden.Model:FindFirstChildOfClass("Humanoid")
+	wardenHumanoid.DisplayName = Config.WardenName
+	local wardenFell = rift.ground
+	wardenHumanoid.Died:Once(function()
+		local root = warden.Model:FindFirstChild("HumanoidRootPart")
+		if root then
+			wardenFell = root.Position
+		end
+	end)
+	WorldEvents.Announce("The Rift Warden Emerges", `At {rift.zoneTitle}.`, Config.Color)
+
+	local slain = waitFor(rift, Config.WardenTimeout, function()
+		return warden.Dead == true
+	end)
+	if not slain then
+		endRift(rift, "The Rift Collapses", "The Warden held it.")
+		return
+	end
+
+	rift.fx:ClearAllChildren()
+	WorldEvents.RemoveMarker(riftMarkerId)
+	spawnCacheAt(groundAt(wardenFell, { warden.Model }))
+	WorldEvents.Announce(
+		"The Rift Warden Falls",
+		"Its cache lies open. Seal it at a spire you are attuned to.",
+		Config.Color
+	)
+
+	local cacheEndsAt = os.clock() + Config.CacheLifetime
+	while not cache.sealed and os.clock() < cacheEndsAt do
+		task.wait(tickRate)
+	end
+	if cache.sealed then
+		endRift(rift, nil, nil)
+	else
+		endRift(rift, "The Rift Cache Dissolves", "No one sealed it in time.")
+	end
+end
+
+local function tryOpenRift()
+	if activeRift then
+		return
+	end
+	task.spawn(runRift)
+end
+
+createSealPrompts()
+
+-- The rift mobs are not in MobServer's slots, so this script runs their AI.
+RunService.Heartbeat:Connect(function()
+	local rift = activeRift
+	if not rift then
+		return
+	end
+	for _, entry in ipairs(rift.mobs) do
+		if not entry.mob.Dead then
+			if entry.isBoss then
+				BossAI.Update(entry.mob)
+			else
+				MobAI.Update(entry.mob)
+			end
+		end
+	end
+end)
+
+-- The Bearer's marker is a circle around a point near them, not their exact place.
+task.spawn(function()
+	while true do
+		task.wait(3)
+		local bearer = cache.bearer
+		local root = bearer and rootOf(bearer)
+		if root then
+			cache.lastPosition = root.Position
+			local jitter = Vector3.new(math.random(-60, 60), 0, math.random(-60, 60))
+			WorldEvents.SetMarker(cacheMarkerId, {
+				Title = "Rift Bearer",
+				Position = root.Position + jitter,
+				Color = Config.Color,
+				Radius = Config.BearerMarkerRadius,
+			})
+		end
+	end
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+	if cache.bearer == player then
+		dropCache("left")
+	end
+end)
+
+WorldEvents.OnPeriodChanged(function(newPeriod)
+	if newPeriod == "FullMoon" and not activeRift then
+		nextRiftAt = os.clock() + rollRange(Config.FullMoonDelay)
+		nightWaitSince = nil
+	end
+end)
+
+while true do
+	task.wait(tickRate)
+	if script:GetAttribute("ForceRift") then
+		script:SetAttribute("ForceRift", nil)
+		tryOpenRift()
+		continue
+	end
+	if activeRift or os.clock() < nextRiftAt then
+		continue
+	end
+	-- A rift that comes due by day may wait for the night, but not for long.
+	if not WorldEvents.IsNight() then
+		if nightWaitSince == nil and math.random() < Config.WaitForNightChance then
+			nightWaitSince = os.clock()
+		end
+		if nightWaitSince and os.clock() - nightWaitSince < Config.MaxNightWait then
+			continue
+		end
+	end
+	nightWaitSince = nil
+	tryOpenRift()
+end

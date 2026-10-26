@@ -2,8 +2,10 @@
 -- SPDX-License-Identifier: MIT
 --
 -- Converts between world space (studs) and normalized map space, where (0, 0) is the
--- top-left of the map image and (1, 1) the bottom-right. u follows world X (+X is
--- right) and v follows world Z (+Z is down), with no transpose or flip.
+-- top-left of the map and (1, 1) the bottom-right. The world is longer north to south
+-- than east to west, so the map lies on its side to fit a landscape panel: north (-Z)
+-- is to the right and east (+X) is down. This is a turn, not a mirror, so the map
+-- reads the same as the world from above.
 
 local MapConfig = require(script.Parent.MapConfig)
 
@@ -26,8 +28,8 @@ function MapTransform.worldToNormalized(worldX: number, worldZ: number): (number
 		return 0.5, 0.5
 	end
 
-	local u = (worldX - minX) / spanX
-	local v = (worldZ - minZ) / spanZ
+	local u = (maxZ - worldZ) / spanZ
+	local v = (worldX - minX) / spanX
 	return u, v
 end
 
@@ -46,9 +48,28 @@ end
 -- Return: the world X and Z.
 function MapTransform.normalizedToWorld(u: number, v: number): (number, number)
 	local minX, minZ, maxX, maxZ = MapConfig.getBounds()
-	local worldX = minX + u * (maxX - minX)
-	local worldZ = minZ + v * (maxZ - minZ)
+	local worldX = minX + v * (maxX - minX)
+	local worldZ = maxZ - u * (maxZ - minZ)
 	return worldX, worldZ
+end
+
+-- MapTransform.directionToScreen() - turn a world direction into a map direction
+-- @dx: the world X part
+-- @dz: the world Z part
+--
+-- The map keeps the world's proportions, so the result needs no scaling.
+--
+-- Return: the screen X (right) and screen Y (down) parts.
+function MapTransform.directionToScreen(dx: number, dz: number): (number, number)
+	return -dz, dx
+end
+
+-- MapTransform.getAspect() - get the aspect ratio of the map
+--
+-- Return: the map width divided by its height.
+function MapTransform.getAspect(): number
+	local minX, minZ, maxX, maxZ = MapConfig.getBounds()
+	return (maxZ - minZ) / (maxX - minX)
 end
 
 -- MapTransform.clampNormalized() - clamp map coordinates to the map

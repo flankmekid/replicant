@@ -194,6 +194,10 @@ for _, categoryFolder in ipairs(SpawnersFolder:GetChildren()) do
 		continue
 	end
 	local mobName = categoryFolder.Name
+	-- VoidRiftServer reads the rift sites.
+	if mobName == "VoidRifts" then
+		continue
+	end
 	if not MobConfig.Mobs[mobName] then
 		warn(`[MobServer] No MobConfig entry for spawner {mobName}.`)
 		continue

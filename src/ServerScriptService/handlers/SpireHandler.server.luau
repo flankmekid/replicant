@@ -69,6 +69,10 @@ local function beginRest(player, spireId)
 	if character:GetAttribute("InCombat") then
 		return false, "You cannot rest while in combat."
 	end
+	-- A rest takes the body out of PvP, which would make the Bearer safe.
+	if character:GetAttribute("RiftBearer") then
+		return false, "You cannot rest while bearing the Rift Cache."
+	end
 
 	local root = character:FindFirstChild("HumanoidRootPart")
 	local hum = character:FindFirstChild("Humanoid")
@@ -191,6 +195,11 @@ local function teleportToSpire(player, spireId)
 	if character:GetAttribute("InCombat") then
 		DataManager.AddLiturgy(player, SpireConfig.TeleportCost)
 		return false, "You cannot teleport while in combat."
+	end
+
+	if character:GetAttribute("RiftBearer") then
+		DataManager.AddLiturgy(player, SpireConfig.TeleportCost)
+		return false, "The Rift Cache cannot be carried through a spire."
 	end
 
 	local root = character:FindFirstChild("HumanoidRootPart")

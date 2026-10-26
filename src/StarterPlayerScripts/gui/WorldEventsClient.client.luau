@@ -1,8 +1,10 @@
 -- SPDX-License-Identifier: MIT
 --
 -- Shows the world event banners that WorldEvents.Announce sends, one at a time, and the
--- Void Ichor counter with a popup for each gain.
+-- Void Ichor counter with a popup for each gain. It also hides the spires' seal prompts
+-- from everyone but the Rift Bearer.
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -220,3 +222,31 @@ task.spawn(function()
 		last = value
 	end)
 end)
+
+-- The server enables the seal prompts while anyone bears the cache. Only the Bearer
+-- should see them, so this client turns them off again for everyone else. A change made
+-- here stays on this client.
+local sealPromptTag = "RiftSealPrompt"
+
+local function isLocalBearer(): boolean
+	local character = player.Character
+	return character ~= nil and character:GetAttribute("RiftBearer") == true
+end
+
+local function applySealPrompt(prompt: Instance)
+	if prompt:IsA("ProximityPrompt") and prompt.Enabled and not isLocalBearer() then
+		prompt.Enabled = false
+	end
+end
+
+local function watchSealPrompt(prompt: Instance)
+	applySealPrompt(prompt)
+	prompt:GetPropertyChangedSignal("Enabled"):Connect(function()
+		applySealPrompt(prompt)
+	end)
+end
+
+for _, prompt in ipairs(CollectionService:GetTagged(sealPromptTag)) do
+	watchSealPrompt(prompt)
+end
+CollectionService:GetInstanceAddedSignal(sealPromptTag):Connect(watchSealPrompt)
