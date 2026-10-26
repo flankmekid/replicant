@@ -2,7 +2,7 @@
 --
 -- Stats, animations, and behavior settings for every mob and boss, keyed by the model
 -- name in ServerStorage.Mobs. IchorChance (0 to 1) and IchorAmount ({ min, max }) set the
--- Void Ichor the killer gets. IchorDrops scales them at night.
+-- Void Shards (saved as Ichor) the killer gets. IchorDrops scales them at night.
 
 local MobConfig = {}
 

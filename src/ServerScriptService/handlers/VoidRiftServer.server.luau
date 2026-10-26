@@ -5,14 +5,15 @@
 --
 --   1. Warning: every player gets a banner and a map marker.
 --   2. Waiting: the rift waits for a player to come close, or collapses.
---   3. Waves: voidtouched mobs, which always give Void Ichor.
+--   3. Waves: voidtouched mobs, which always give Void Shards.
 --   4. Warden: a boss guards the rift.
 --   5. Cache: the Warden drops the Rift Cache. Whoever takes it is the Bearer: slowed,
 --      marked, and unable to rest or travel. The Bearer seals it at any spire they are
---      attuned to, for Ichor and Liturgy. A Bearer who goes down drops it.
+--      attuned to, for Void Shards and Liturgy. A Bearer who goes down drops it.
 --
 -- VoidRiftConfig holds the tuning. Set the ForceRift attribute on this script to open
--- a rift at once, for testing.
+-- a rift at once, for testing. A Rift Lure opens one through the RequestRift
+-- BindableFunction, which this script makes as its child.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -26,6 +27,7 @@ local MobAI = require(ServerScriptService.ai.MobAI)
 local BossAI = require(ServerScriptService.ai.BossAI)
 local WorldEvents = require(ServerScriptService.modules.WorldEvents)
 local DataManager = require(ServerScriptService.modules.dataManager)
+local IchorDrops = require(ServerScriptService.modules.IchorDrops)
 local SpeedService = require(ServerScriptService.modules.SpeedService)
 local Config = require(ServerScriptService.modules.VoidRiftConfig)
 local ZoneConfig = require(ReplicatedStorage.modules.ZoneConfig)
@@ -200,7 +202,7 @@ local function spawnVoidtouched(rift: Rift, mobName: string, isBoss: boolean)
 		return nil
 	end
 	-- A rift mob never comes back, and drops no Liturgy: a cleared wave would leave a
-	-- heap of pickups. The Ichor is the reward.
+	-- heap of pickups. The shards are the reward.
 	mob.Respawn = nil
 	mob.Model:SetAttribute("LiturgyWorth", 0)
 
@@ -214,8 +216,9 @@ local function spawnVoidtouched(rift: Rift, mobName: string, isBoss: boolean)
 	if not isBoss then
 		humanoid.Died:Once(function()
 			local dealer = topDamageDealer(mob)
+			local root = mob.Model:FindFirstChild("HumanoidRootPart")
 			if dealer then
-				DataManager.AddIchor(dealer, rollRange(Config.MobIchor))
+				IchorDrops.Give(dealer, rollRange(Config.MobIchor), root and root.Position)
 			end
 		end)
 	end
@@ -445,7 +448,8 @@ local function sealCache(player: Player, spire)
 	if WorldEvents.IsFullMoon() then
 		ichor *= 2
 	end
-	DataManager.AddIchor(player, ichor)
+	local spirePart = Workspace:FindFirstChild(spire.PartName, true)
+	IchorDrops.Give(player, ichor, spirePart and spirePart.Position)
 	DataManager.AddLiturgy(player, Config.SealLiturgy)
 	removeCache()
 	WorldEvents.Announce(
@@ -519,8 +523,8 @@ local function waitFor(rift: Rift, timeout: number, done: () -> boolean): boolea
 	return true
 end
 
-local function runRift()
-	local site = pickSite()
+local function runRift(forcedSite: BasePart?)
+	local site = forcedSite or pickSite()
 	if not site then
 		warn("[VoidRiftServer] workspace.Spawners.VoidRifts has no site parts.")
 		nextRiftAt = os.clock() + rollRange(Config.RiftGap)
@@ -625,6 +629,38 @@ local function tryOpenRift()
 	task.spawn(runRift)
 end
 
+-- VoidShopServer calls this for a Rift Lure. Returns true, or false and the reason to
+-- show the player.
+local lureReadyAt = 0
+local requestRift = Instance.new("BindableFunction")
+requestRift.Name = "RequestRift"
+requestRift.OnInvoke = function(position: Vector3): (boolean, string?)
+	if activeRift then
+		return false, "A rift is already open."
+	end
+	local now = os.clock()
+	if now < lureReadyAt then
+		local minutes = math.ceil((lureReadyAt - now) / 60)
+		return false, `The Void is still settling. Try again in {minutes} min.`
+	end
+	local nearest, nearestDistance = nil, math.huge
+	for _, child in ipairs(sitesFolder:GetChildren()) do
+		if child:IsA("BasePart") then
+			local distance = (child.Position - position).Magnitude
+			if distance < nearestDistance then
+				nearest, nearestDistance = child, distance
+			end
+		end
+	end
+	if not nearest or nearestDistance > Config.LureRange then
+		return false, "There is no rift site here."
+	end
+	lureReadyAt = now + Config.LureCooldown
+	task.spawn(runRift, nearest)
+	return true, nil
+end
+requestRift.Parent = script
+
 createSealPrompts()
 
 -- The rift mobs are not in MobServer's slots, so this script runs their AI.
@@ -644,13 +680,19 @@ RunService.Heartbeat:Connect(function()
 	end
 end)
 
--- The Bearer's marker is a circle around a point near them, not their exact place.
+-- The Bearer's marker is a circle around a point near them, not their exact place. A
+-- Veil Shard hides it while it lasts (the VeiledUntil attribute, in os.time seconds).
 task.spawn(function()
 	while true do
 		task.wait(3)
 		local bearer = cache.bearer
 		local root = bearer and rootOf(bearer)
-		if root then
+		local veiled = root ~= nil
+			and ((root.Parent :: Model):GetAttribute("VeiledUntil") or 0) > os.time()
+		if root and veiled then
+			cache.lastPosition = root.Position
+			WorldEvents.RemoveMarker(cacheMarkerId)
+		elseif root then
 			cache.lastPosition = root.Position
 			local jitter = Vector3.new(math.random(-60, 60), 0, math.random(-60, 60))
 			WorldEvents.SetMarker(cacheMarkerId, {

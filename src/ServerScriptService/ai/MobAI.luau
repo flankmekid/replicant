@@ -579,7 +579,7 @@ local function onDeath(mob)
 				irm.GiveReward(topDealer, cfg.ItemDrop)
 			end
 		end
-		IchorDrops.Grant(topDealer, cfg)
+		IchorDrops.Grant(topDealer, cfg, mob.Model.PrimaryPart.Position)
 	end
 
 	mob.Dead = true

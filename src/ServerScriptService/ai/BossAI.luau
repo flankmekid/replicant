@@ -1234,7 +1234,11 @@ local function onBossDeath(boss, cfg)
 					irm.GiveReward(topPlayer, cfg.ItemDrop)
 				end
 			end
-			IchorDrops.Grant(topPlayer, cfg)
+			IchorDrops.Grant(
+				topPlayer,
+				cfg,
+				boss.Model.PrimaryPart and boss.Model.PrimaryPart.Position
+			)
 		end
 	end
 

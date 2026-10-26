@@ -43,7 +43,7 @@ local realisticEyeColors = {
 -- The default profile. ProfileStore adds missing keys to old profiles with Reconcile.
 local ProfileTemplate = {
 	Liturgy = 0,
-	-- Void Ichor, the material from mobs and world events.
+	-- Void Shards, the residue from mobs and world events. The key keeps an older name.
 	Ichor = 0,
 	Spins = 100,
 	Pity = 0,
@@ -943,7 +943,7 @@ local function pushIchor(player, value)
 	end
 end
 
--- dataManager.GetIchor() - get a player's Void Ichor
+-- dataManager.GetIchor() - get a player's Void Shards
 -- @player: the player
 --
 -- Return: the amount.
@@ -952,7 +952,7 @@ function module.GetIchor(player)
 	return p and p.Data.Ichor or 0
 end
 
--- dataManager.AddIchor() - give a player Void Ichor
+-- dataManager.AddIchor() - give a player Void Shards
 -- @player: the player
 -- @amount: a whole amount above 0
 --
@@ -967,7 +967,7 @@ function module.AddIchor(player, amount)
 	end
 end
 
--- dataManager.RemoveIchor() - take Void Ichor from a player
+-- dataManager.RemoveIchor() - take Void Shards from a player
 -- @player: the player
 -- @amount: the amount
 --

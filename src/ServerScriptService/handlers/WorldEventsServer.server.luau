@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: MIT
 --
 -- Tells every player when the period changes, because night and the full moon change
--- the mobs and the Void Ichor drops.
+-- the mobs and the Void Shard drops.
 
 local ServerScriptService = game:GetService("ServerScriptService")
 
@@ -15,7 +15,7 @@ local announcements = {
 	},
 	FullMoon = {
 		Title = "The Full Moon Rises",
-		Body = "Void Ichor runs thick tonight.",
+		Body = "Void Shards run thick tonight.",
 		Accent = Color3.fromRGB(215, 220, 255),
 	},
 	Day = {

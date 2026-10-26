@@ -1,6 +1,8 @@
 -- SPDX-License-Identifier: MIT
 --
 -- Every armor: its clothing, its HP, defense, and damage multipliers, and its price.
+-- Cost is in Liturgy. An armor with ShardCost in place of Cost is sold for Void Shards
+-- by the Void Merchant (see VoidShardConfig) and never for Liturgy.
 
 local module = {}
 
@@ -104,6 +106,35 @@ module.Armors = {
 		DefBuff = 1,
 		DmgBuff = 1.2,
 		Cost = 1000,
+	},
+
+	-- The Void set. TODO: Replace the placeholder clothing, borrowed from other armors.
+	["Voidtouched"] = {
+		DisplayName = "Voidtouched",
+		ShirtID = "rbxassetid://5268607204",
+		PantsID = "rbxassetid://5268608766",
+		HPBuff = 1.2,
+		DefBuff = 1,
+		DmgBuff = 1.1,
+		ShardCost = 60,
+	},
+	["Riftwalker"] = {
+		DisplayName = "Riftwalker",
+		ShirtID = "rbxassetid://15138979170",
+		PantsID = "rbxassetid://14874807332",
+		HPBuff = 1.3,
+		DefBuff = 0.95,
+		DmgBuff = 1.2,
+		ShardCost = 150,
+	},
+	["Hollow Sovereign"] = {
+		DisplayName = "Hollow Sovereign",
+		ShirtID = "rbxassetid://77566422527202",
+		PantsID = "rbxassetid://111001964653567",
+		HPBuff = 1.45,
+		DefBuff = 0.9,
+		DmgBuff = 1.3,
+		ShardCost = 350,
 	},
 
 	["Ashen Watcher"] = {

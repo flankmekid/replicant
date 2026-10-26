@@ -755,6 +755,11 @@ buyArmorEvent.OnServerEvent:Connect(function(player, armorName)
 		return
 	end
 
+	-- The Void set has no Liturgy price. Only VoidShopServer sells it.
+	if not armorData.Cost then
+		return
+	end
+
 	if DataManager.RemoveLiturgy(player, armorData.Cost) then
 		if player.Character and player.Character:FindFirstChild("Torso") then
 			local s = Instance.new("Sound")

@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: MIT
 --
--- Shows the world event banners that WorldEvents.Announce sends, one at a time, and the
--- Void Ichor counter with a popup for each gain. It also swaps the spires' rest prompt
--- for the seal prompt while the local player bears the Rift Cache.
+-- Shows the world event banners that WorldEvents.Announce sends, one at a time. It also
+-- swaps the spires' rest prompt for the seal prompt while the local player bears the
+-- Rift Cache. VoidShardHud draws the shard counter.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -16,7 +16,6 @@ local announceRemote = ReplicatedStorage:WaitForChild("WorldEvents"):WaitForChil
 
 local hudFont = Font.new("rbxasset://fonts/families/AccanthisADFStd.json")
 local defaultAccent = Color3.fromRGB(200, 180, 120)
-local ichorColor = Color3.fromRGB(170, 110, 235)
 local textColor = Color3.fromRGB(220, 220, 220)
 
 local bannerFadeIn = 0.6
@@ -137,90 +136,6 @@ announceRemote.OnClientEvent:Connect(function(payload)
 	if not showing then
 		task.spawn(showNext)
 	end
-end)
-
-local ichorFrame = Instance.new("Frame")
-ichorFrame.Name = "Ichor"
-ichorFrame.AnchorPoint = Vector2.new(0, 1)
-ichorFrame.Position = UDim2.fromScale(0.0065, 0.925)
-ichorFrame.Size = UDim2.fromScale(0.09, 0.03)
-ichorFrame.BackgroundTransparency = 1
-ichorFrame.Parent = screenGui
-
--- A diamond, so the counter needs no image asset.
-local ichorIcon = Instance.new("Frame")
-ichorIcon.Name = "Icon"
-ichorIcon.AnchorPoint = Vector2.new(0.5, 0.5)
-ichorIcon.Position = UDim2.fromScale(0.08, 0.5)
-ichorIcon.Size = UDim2.fromScale(0.45, 0.45)
-ichorIcon.SizeConstraint = Enum.SizeConstraint.RelativeYY
-ichorIcon.Rotation = 45
-ichorIcon.BackgroundColor3 = ichorColor
-ichorIcon.BorderSizePixel = 0
-ichorIcon.Parent = ichorFrame
-
-local iconStroke = Instance.new("UIStroke")
-iconStroke.Color = Color3.fromRGB(235, 210, 255)
-iconStroke.Thickness = 1
-iconStroke.Parent = ichorIcon
-
-local ichorAmount = Instance.new("TextLabel")
-ichorAmount.Name = "Amount"
-ichorAmount.Position = UDim2.fromScale(0.2, 0.05)
-ichorAmount.Size = UDim2.fromScale(0.8, 0.9)
-ichorAmount.BackgroundTransparency = 1
-ichorAmount.FontFace = hudFont
-ichorAmount.TextScaled = true
-ichorAmount.TextXAlignment = Enum.TextXAlignment.Left
-ichorAmount.TextColor3 = textColor
-ichorAmount.Text = "0"
-ichorAmount.Parent = ichorFrame
-
-local function showGain(amount: number)
-	local popup = Instance.new("TextLabel")
-	popup.Name = "Gain"
-	popup.Position = UDim2.fromScale(0.2, -0.9)
-	popup.Size = UDim2.fromScale(1.4, 0.8)
-	popup.BackgroundTransparency = 1
-	popup.FontFace = hudFont
-	popup.TextScaled = true
-	popup.TextXAlignment = Enum.TextXAlignment.Left
-	popup.TextColor3 = ichorColor
-	popup.Text = `+{amount} Void Ichor`
-	popup.Parent = ichorFrame
-
-	local rise = TweenService:Create(
-		popup,
-		TweenInfo.new(1.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-		{ Position = UDim2.fromScale(0.2, -2), TextTransparency = 1 }
-	)
-	rise:Play()
-	rise.Completed:Once(function()
-		popup:Destroy()
-	end)
-end
-
--- The counter sits with the Liturgy HUD, which the main menu hides.
-task.spawn(function()
-	local liturgyDisplay = playerGui:WaitForChild("LiturgyDisplay") :: ScreenGui
-	ichorFrame.Visible = liturgyDisplay.Enabled
-	liturgyDisplay:GetPropertyChangedSignal("Enabled"):Connect(function()
-		ichorFrame.Visible = liturgyDisplay.Enabled
-	end)
-end)
-
-task.spawn(function()
-	local playerStats = player:WaitForChild("PlayerStats")
-	local ichorValue = playerStats:WaitForChild("Ichor") :: IntValue
-	local last = ichorValue.Value
-	ichorAmount.Text = tostring(last)
-	ichorValue.Changed:Connect(function(value)
-		ichorAmount.Text = tostring(value)
-		if value > last then
-			showGain(value - last)
-		end
-		last = value
-	end)
 end)
 
 -- While the local player bears the Rift Cache, each spire shows the seal prompt in place

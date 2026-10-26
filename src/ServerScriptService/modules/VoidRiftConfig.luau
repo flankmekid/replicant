@@ -15,6 +15,8 @@ VoidRiftConfig.WaitForNightChance = 0.5
 VoidRiftConfig.MaxNightWait = 480
 -- A full moon opens a rift this soon, if none is open.
 VoidRiftConfig.FullMoonDelay = { 20, 60 }
+-- After a Rift Lure opens a rift, the next Lure on the server waits this long.
+VoidRiftConfig.LureCooldown = 600
 
 -- The phases, in seconds.
 VoidRiftConfig.WarningTime = 30
@@ -33,6 +35,8 @@ VoidRiftConfig.LeashRadius = 320
 VoidRiftConfig.SpawnRadius = 28
 VoidRiftConfig.MarkerRadius = 220
 VoidRiftConfig.BearerMarkerRadius = 180
+-- A Rift Lure works within this distance of a rift site.
+VoidRiftConfig.LureRange = 60
 
 -- The waves, in order. Each entry is a MobConfig name and a count.
 VoidRiftConfig.Waves = {
@@ -42,7 +46,7 @@ VoidRiftConfig.Waves = {
 }
 -- Voidtouched mobs get this much more health.
 VoidRiftConfig.MobHealthMult = 1.6
--- The Void Ichor a voidtouched mob always gives its top damage dealer, { min, max }.
+-- The Void Shards a voidtouched mob always gives its top damage dealer, { min, max }.
 VoidRiftConfig.MobIchor = { 1, 2 }
 
 -- The Warden is a boss from MobConfig with more health and its own name.
@@ -56,7 +60,7 @@ VoidRiftConfig.BearerSpeedMult = 0.85
 VoidRiftConfig.TakeHold = 1.5
 VoidRiftConfig.SealHold = 4
 
--- What sealing the cache at an attuned spire gives. A full moon doubles the Ichor.
+-- What sealing the cache at an attuned spire gives. A full moon doubles the shards.
 VoidRiftConfig.SealIchor = { 25, 35 }
 VoidRiftConfig.SealLiturgy = 1500
 

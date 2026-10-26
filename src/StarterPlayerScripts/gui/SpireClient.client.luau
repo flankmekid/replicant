@@ -17,6 +17,8 @@ local SpireRemote = ReplicatedStorage.SpireSystem:WaitForChild("SpireAction")
 local SpireUpdate = ReplicatedStorage.SpireSystem:WaitForChild("SpireUpdate")
 local ArmorAction = ReplicatedStorage.SpireSystem:WaitForChild("ArmorAction")
 local ArmorConfig = require(ReplicatedStorage.modules:WaitForChild("ArmorConfig"))
+-- VoidShopClient draws the Void tab. This script opens it and closes it with the rest.
+local LocalShop = ReplicatedStorage:WaitForChild("VoidShop"):WaitForChild("LocalShop")
 
 local player = Players.LocalPlayer
 local PlayerGui = player:WaitForChild("PlayerGui")
@@ -165,7 +167,7 @@ local function buildRestGui()
 	restPanel.Name = "RestPanel"
 	restPanel.AnchorPoint = Vector2.new(0, 0.5)
 	restPanel.Position = UDim2.new(0.04, 0, 0.5, 0)
-	restPanel.Size = UDim2.new(0, 240, 0, 380)
+	restPanel.Size = UDim2.new(0, 240, 0, 430)
 	restPanel.BackgroundColor3 = Color3.fromRGB(18, 15, 10)
 	restPanel.BackgroundTransparency = 0.08
 	restPanel.BorderSizePixel = 0
@@ -209,8 +211,9 @@ local function buildRestGui()
 	local levelBtn = makeButton(list, "Level Up", 2)
 	local spellbookBtn = makeButton(list, "Spellbook", 3)
 	local armoryBtn = makeButton(list, "Armory", 4)
-	local respecBtn = makeButton(list, "Respec", 5)
-	local leaveBtn = makeButton(list, "Leave", 6)
+	local voidBtn = makeButton(list, "Void", 5)
+	local respecBtn = makeButton(list, "Respec", 6)
+	local leaveBtn = makeButton(list, "Leave", 7)
 	leaveBtn.BackgroundColor3 = Color3.fromRGB(50, 24, 18)
 
 	travelBtn.MouseButton1Click:Connect(function()
@@ -224,6 +227,14 @@ local function buildRestGui()
 	end)
 	armoryBtn.MouseButton1Click:Connect(function()
 		openArmoryPanel()
+	end)
+	voidBtn.MouseButton1Click:Connect(function()
+		for _, panel in ipairs({ statPanel, spellPanel, armoryPanel }) do
+			if panel then
+				panel.Visible = false
+			end
+		end
+		LocalShop:Fire("Open", "Spire")
 	end)
 	respecBtn.MouseButton1Click:Connect(function()
 		doRespec()
@@ -978,6 +989,7 @@ refreshSpellbookPanel = function(snap)
 end
 
 openSpellbookPanel = function()
+	LocalShop:Fire("Close", "Spire")
 	if not spellPanel then
 		buildSpellbookPanel()
 	end
@@ -1374,6 +1386,7 @@ refreshArmoryPanel = function(snap)
 end
 
 openArmoryPanel = function()
+	LocalShop:Fire("Close", "Spire")
 	if not armoryPanel then
 		buildArmoryPanel()
 	end
@@ -1442,6 +1455,7 @@ refreshStatPanel = function(liturgy, nextCost)
 end
 
 openStatPanel = function()
+	LocalShop:Fire("Close", "Spire")
 	if not statPanel then
 		buildStatPanel()
 	end
@@ -1624,6 +1638,7 @@ beginRestLocal = function(spireId)
 end
 
 endRestLocal = function()
+	LocalShop:Fire("Close", "Spire")
 	resting = false
 	currentRestSpireId = nil
 	if restTrack then
@@ -1658,6 +1673,7 @@ requestEndRest = function()
 end
 
 openMap = function()
+	LocalShop:Fire("Close", "Spire")
 	mapOpen = true
 	selectedSpireId = nil
 	TeleportButton.Visible = false
