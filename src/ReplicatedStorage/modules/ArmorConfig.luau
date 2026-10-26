@@ -121,8 +121,8 @@ module.Armors = {
 	["Riftwalker"] = {
 		DisplayName = "Riftwalker",
 		-- Clothing IDs are the texture inside a catalog item, not the item: shirt
-		-- 12580855503 holds 12580855450, and pants 127063680664810 hold 134525271823086.
-		ShirtID = "rbxassetid://12580855450",
+		-- 80952312173771 holds 114730261348790, and pants 127063680664810 hold 134525271823086.
+		ShirtID = "rbxassetid://114730261348790",
 		PantsID = "rbxassetid://134525271823086",
 		HPBuff = 1.3,
 		DefBuff = 0.95,
