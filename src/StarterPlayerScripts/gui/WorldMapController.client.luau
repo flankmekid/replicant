@@ -136,6 +136,107 @@ pointer.BorderSizePixel = 0
 pointer.ZIndex = 4
 pointer.Parent = facingArrow
 
+-- World event markers mirror the instances in ReplicatedStorage.WorldEvents.Markers.
+-- A marker with a radius is a circle that scales with the map. One without is a dot.
+local eventMarkersFolder = ReplicatedStorage:WaitForChild("WorldEvents"):WaitForChild("Markers")
+local eventMarkerSizePx = 14
+local eventMarkerFrames: { [Instance]: Frame } = {}
+
+local function updateEventMarker(source: Instance, frame: Frame)
+	local x = source:GetAttribute("X") or 0
+	local z = source:GetAttribute("Z") or 0
+	local radius = source:GetAttribute("Radius") or 0
+	local color = source:GetAttribute("Color") or Color3.fromRGB(200, 180, 120)
+
+	local u, v = MapTransform.worldToNormalized(x, z)
+	frame.Position = UDim2.fromScale(u, v)
+	frame.Visible = MapTransform.isOnMap(u, v)
+
+	local dot = frame:FindFirstChild("Dot") :: Frame
+	local area = frame:FindFirstChild("Area") :: Frame
+	local label = frame:FindFirstChild("Label") :: TextLabel
+	dot.BackgroundColor3 = color
+	label.Text = source:GetAttribute("Title") or ""
+	label.TextColor3 = color
+
+	if radius > 0 then
+		local edgeU, edgeV = MapTransform.worldToNormalized(x + radius, z + radius)
+		area.Size = UDim2.fromScale(math.abs(edgeU - u) * 2, math.abs(edgeV - v) * 2)
+		area.BackgroundColor3 = color
+		area.Visible = true
+	else
+		area.Visible = false
+	end
+end
+
+local function addEventMarker(source: Instance)
+	-- The holder is as large as the map and centered on the marker, so a scale size on
+	-- the area is a share of the map.
+	local frame = Instance.new("Frame")
+	frame.Name = "EventMarker_" .. source.Name
+	frame.AnchorPoint = Vector2.new(0.5, 0.5)
+	frame.Size = UDim2.fromScale(1, 1)
+	frame.BackgroundTransparency = 1
+	frame.ZIndex = 3
+	frame.Parent = markerLayer
+
+	local area = Instance.new("Frame")
+	area.Name = "Area"
+	area.AnchorPoint = Vector2.new(0.5, 0.5)
+	area.Position = UDim2.fromScale(0.5, 0.5)
+	area.BackgroundTransparency = 0.75
+	area.BorderSizePixel = 0
+	area.ZIndex = 2
+	area.Parent = frame
+	local areaCorner = Instance.new("UICorner")
+	areaCorner.CornerRadius = UDim.new(1, 0)
+	areaCorner.Parent = area
+
+	local dot = Instance.new("Frame")
+	dot.Name = "Dot"
+	dot.AnchorPoint = Vector2.new(0.5, 0.5)
+	dot.Position = UDim2.fromScale(0.5, 0.5)
+	dot.Size = UDim2.fromOffset(eventMarkerSizePx, eventMarkerSizePx)
+	dot.Rotation = 45
+	dot.BorderSizePixel = 0
+	dot.ZIndex = 3
+	dot.Parent = frame
+	local dotStroke = Instance.new("UIStroke")
+	dotStroke.Color = Color3.fromRGB(20, 16, 14)
+	dotStroke.Thickness = 2
+	dotStroke.Parent = dot
+
+	local label = Instance.new("TextLabel")
+	label.Name = "Label"
+	label.AnchorPoint = Vector2.new(0.5, 1)
+	label.Position = UDim2.new(0.5, 0, 0.5, -eventMarkerSizePx)
+	label.Size = UDim2.fromOffset(220, 18)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.Gotham
+	label.TextSize = 14
+	label.TextStrokeTransparency = 0.3
+	label.ZIndex = 3
+	label.Parent = frame
+
+	eventMarkerFrames[source] = frame
+	updateEventMarker(source, frame)
+	source.AttributeChanged:Connect(function()
+		updateEventMarker(source, frame)
+	end)
+end
+
+for _, source in ipairs(eventMarkersFolder:GetChildren()) do
+	addEventMarker(source)
+end
+eventMarkersFolder.ChildAdded:Connect(addEventMarker)
+eventMarkersFolder.ChildRemoved:Connect(function(source)
+	local frame = eventMarkerFrames[source]
+	if frame then
+		frame:Destroy()
+		eventMarkerFrames[source] = nil
+	end
+end)
+
 local hint = Instance.new("TextLabel")
 hint.Name = "Hint"
 hint.AnchorPoint = Vector2.new(0.5, 1)

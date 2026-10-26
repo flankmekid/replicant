@@ -15,6 +15,7 @@ local HitbloxClass = require(ReplicatedStorage.modules.hitboxClass)
 local dmgModule = require(ServerScriptService.modules.damageCalculator)
 local DownedManager = require(ServerScriptService.modules.DownedManager)
 local ParryService = require(ServerScriptService.modules.parryService)
+local IchorDrops = require(ServerScriptService.modules.IchorDrops)
 
 local MobAI = {}
 
@@ -578,6 +579,7 @@ local function onDeath(mob)
 				irm.GiveReward(topDealer, cfg.ItemDrop)
 			end
 		end
+		IchorDrops.Grant(topDealer, cfg)
 	end
 
 	mob.Dead = true
@@ -598,6 +600,59 @@ local function onDeath(mob)
 	task.wait(math.max(0, cfg.RespawnTime - 5))
 	if mob.Respawn then
 		mob:Respawn()
+	end
+end
+
+local function emitSpawnFX(model)
+	local template = game.ReplicatedStorage.assets.FX:FindFirstChild("NPCSpawnParticle")
+	if not template or not model.PrimaryPart then
+		return
+	end
+	local emitter = template.Main.partic:Clone()
+	emitter.Parent = model.PrimaryPart
+	emitter:Emit(20)
+	game.Debris:AddItem(emitter, 4)
+end
+
+-- MobAI.IsEngaged() - check if a mob is fighting or hunting a player
+-- @mob: the mob object
+--
+-- Return: true while the mob chases, searches, or attacks.
+function MobAI.IsEngaged(mob): boolean
+	return mob.State == "CHASE" or mob.State == "SEARCH" or mob.IsAttacking == true
+end
+
+-- MobAI.Despawn() - remove a living mob without a death
+-- @mob: the mob object
+--
+-- Gives no rewards and never calls Respawn. MobServer uses it to swap the mobs of a
+-- spawner when the period changes.
+--
+-- Return: nothing.
+function MobAI.Despawn(mob)
+	if mob.Dead then
+		return
+	end
+	mob.Dead = true
+	MobAI.Unregister(mob)
+	if mob.AttackTokenTarget and mob.AttackTokenTarget.Parent then
+		releaseAttackToken(mob.AttackTokenTarget)
+	end
+	mob.AttackTokenTarget = nil
+
+	local model = mob.Model
+	if model and model.Parent then
+		emitSpawnFX(model)
+		for _, part in ipairs(model:GetDescendants()) do
+			if part:IsA("BasePart") then
+				part.Anchored = true
+			end
+		end
+		task.delay(0.5, function()
+			if model.Parent then
+				model:Destroy()
+			end
+		end)
 	end
 end
 

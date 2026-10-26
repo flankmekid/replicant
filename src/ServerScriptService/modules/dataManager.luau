@@ -43,6 +43,8 @@ local realisticEyeColors = {
 -- The default profile. ProfileStore adds missing keys to old profiles with Reconcile.
 local ProfileTemplate = {
 	Liturgy = 0,
+	-- Void Ichor, the material from mobs and world events.
+	Ichor = 0,
 	Spins = 100,
 	Pity = 0,
 	Race = "Human",
@@ -182,6 +184,12 @@ function module.CreateSessionStats(player, profile)
 			Profiles[player].Data.Liturgy = val
 		end
 	end)
+
+	-- A mirror for the client. Only AddIchor and RemoveIchor write the saved value.
+	local ichorVal = Instance.new("IntValue")
+	ichorVal.Name = "Ichor"
+	ichorVal.Value = data.Ichor
+	ichorVal.Parent = playerStats
 
 	local spinsVal = Instance.new("IntValue")
 	spinsVal.Name = "Spins"
@@ -923,6 +931,52 @@ function module.RemoveLiturgy(player, amount)
 		if s and s:FindFirstChild(currencyName) then
 			s[currencyName].Value = p.Data.Liturgy
 		end
+		return true
+	end
+	return false
+end
+
+local function pushIchor(player, value)
+	local s = player:FindFirstChild("PlayerStats")
+	if s and s:FindFirstChild("Ichor") then
+		s.Ichor.Value = value
+	end
+end
+
+-- dataManager.GetIchor() - get a player's Void Ichor
+-- @player: the player
+--
+-- Return: the amount.
+function module.GetIchor(player)
+	local p = Profiles[player]
+	return p and p.Data.Ichor or 0
+end
+
+-- dataManager.AddIchor() - give a player Void Ichor
+-- @player: the player
+-- @amount: a whole amount above 0
+--
+-- LiturgyMultiplier does not apply.
+--
+-- Return: nothing.
+function module.AddIchor(player, amount)
+	local p = Profiles[player]
+	if p and amount > 0 then
+		p.Data.Ichor += math.floor(amount)
+		pushIchor(player, p.Data.Ichor)
+	end
+end
+
+-- dataManager.RemoveIchor() - take Void Ichor from a player
+-- @player: the player
+-- @amount: the amount
+--
+-- Return: true if the player had enough, false otherwise.
+function module.RemoveIchor(player, amount)
+	local p = Profiles[player]
+	if p and amount >= 0 and p.Data.Ichor >= amount then
+		p.Data.Ichor -= amount
+		pushIchor(player, p.Data.Ichor)
 		return true
 	end
 	return false

@@ -1,7 +1,8 @@
 -- SPDX-License-Identifier: MIT
 --
 -- Stats, animations, and behavior settings for every mob and boss, keyed by the model
--- name in ServerStorage.Mobs.
+-- name in ServerStorage.Mobs. IchorChance (0 to 1) and IchorAmount ({ min, max }) set the
+-- Void Ichor the killer gets. IchorDrops scales them at night.
 
 local MobConfig = {}
 
@@ -29,6 +30,8 @@ MobConfig.Mobs = {
 		LiturgyWorth = 60,
 		ItemDrop = nil,
 		ItemDropChance = 0,
+		IchorChance = 0.15,
+		IchorAmount = { 1, 1 },
 		QuestId = "Knight1",
 		XPWeapon = "Sword",
 		XPAmount = 8,
@@ -75,6 +78,8 @@ MobConfig.Mobs = {
 		LiturgyWorth = 100,
 		ItemDrop = nil,
 		ItemDropChance = 0,
+		IchorChance = 0.25,
+		IchorAmount = { 1, 2 },
 		QuestId = nil,
 		XPWeapon = "Greatsword",
 		XPAmount = 12,
@@ -118,6 +123,8 @@ MobConfig.Mobs = {
 		LiturgyWorth = 300,
 		ItemDrop = nil,
 		ItemDropChance = 0,
+		IchorChance = 1,
+		IchorAmount = { 4, 6 },
 		QuestId = "Knight1",
 		XPWeapon = "Sword",
 		XPAmount = 40,
@@ -237,6 +244,8 @@ MobConfig.Mobs = {
 		LiturgyWorth = 70,
 		ItemDrop = nil,
 		ItemDropChance = 0,
+		IchorChance = 0.15,
+		IchorAmount = { 1, 1 },
 		QuestId = "Samurai3",
 		XPWeapon = "Katana",
 		XPAmount = 9,
@@ -284,6 +293,8 @@ MobConfig.Mobs = {
 		LiturgyWorth = 45,
 		ItemDrop = nil,
 		ItemDropChance = 0,
+		IchorChance = 0.1,
+		IchorAmount = { 1, 1 },
 		QuestId = nil,
 		XPWeapon = "Dagger",
 		XPAmount = 6,
@@ -328,6 +339,8 @@ MobConfig.Mobs = {
 		LiturgyWorth = 45,
 		ItemDrop = nil,
 		ItemDropChance = 0,
+		IchorChance = 0.1,
+		IchorAmount = { 1, 1 },
 		QuestId = nil,
 		XPWeapon = "Fists",
 		XPAmount = 6,
@@ -372,6 +385,8 @@ MobConfig.Mobs = {
 		LiturgyWorth = 55,
 		ItemDrop = nil,
 		ItemDropChance = 0,
+		IchorChance = 0.1,
+		IchorAmount = { 1, 1 },
 		QuestId = nil,
 		XPWeapon = "Greatsword",
 		XPAmount = 7,
@@ -415,6 +430,8 @@ MobConfig.Mobs = {
 		LiturgyWorth = 180,
 		ItemDrop = nil,
 		ItemDropChance = 0,
+		IchorChance = 0.5,
+		IchorAmount = { 2, 3 },
 		QuestId = nil,
 		XPWeapon = "Greatsword",
 		XPAmount = 22,

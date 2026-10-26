@@ -15,6 +15,7 @@ local HitbloxClass = require(ReplicatedStorage.modules.hitboxClass)
 local dmgModule = require(ServerScriptService.modules.damageCalculator)
 local DownedManager = require(ServerScriptService.modules.DownedManager)
 local ParryService = require(ServerScriptService.modules.parryService)
+local IchorDrops = require(ServerScriptService.modules.IchorDrops)
 
 local BossAI = {}
 
@@ -1233,6 +1234,7 @@ local function onBossDeath(boss, cfg)
 					irm.GiveReward(topPlayer, cfg.ItemDrop)
 				end
 			end
+			IchorDrops.Grant(topPlayer, cfg)
 		end
 	end
 
@@ -1246,6 +1248,41 @@ local function onBossDeath(boss, cfg)
 	task.wait(math.max(0, cfg.RespawnTime - 8))
 	if boss.Respawn then
 		boss:Respawn()
+	end
+end
+
+-- BossAI.IsEngaged() - check if a boss has a target
+-- @boss: the boss object from Spawn
+--
+-- Return: true while the boss has a target or attacks.
+function BossAI.IsEngaged(boss): boolean
+	return boss.CurrentTarget ~= nil or boss.IsAttacking == true
+end
+
+-- BossAI.Despawn() - remove a living boss without a death
+-- @boss: the boss object from Spawn
+--
+-- Gives no rewards and never calls Respawn. MobServer uses it to swap the mobs of a
+-- spawner when the period changes.
+--
+-- Return: nothing.
+function BossAI.Despawn(boss)
+	if boss.Dead then
+		return
+	end
+	boss.Dead = true
+	local model = boss.Model
+	if model and model.Parent then
+		for _, part in ipairs(model:GetDescendants()) do
+			if part:IsA("BasePart") then
+				part.Anchored = true
+			end
+		end
+		task.delay(0.5, function()
+			if model.Parent then
+				model:Destroy()
+			end
+		end)
 	end
 end
 
