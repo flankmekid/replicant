@@ -48,6 +48,8 @@ local ProfileTemplate = {
 	Spins = 100,
 	Pity = 0,
 	Race = "Human",
+	-- Every race the player has rolled, for the race index.
+	RacesSeen = {},
 	TutorialComplete = false,
 	WeaponProgression = {},
 
@@ -210,6 +212,12 @@ function module.CreateSessionStats(player, profile)
 			Profiles[player].Data.Pity = val
 		end
 	end)
+
+	-- The race index on the client reads this mirror.
+	if not table.find(data.RacesSeen, data.Race) then
+		table.insert(data.RacesSeen, data.Race)
+	end
+	player:SetAttribute("RacesSeen", table.concat(data.RacesSeen, ","))
 
 	local raceVal = Instance.new("StringValue")
 	raceVal.Name = "Race"
@@ -1134,6 +1142,22 @@ function module.SetRaceStats(player, raceName, statsTable)
 	if s and s:FindFirstChild("Race") then
 		s.Race.Value = raceName
 	end
+end
+
+-- dataManager.MarkRaceSeen() - add a race to a player's race index
+-- @player: the player
+-- @raceName: the race name
+--
+-- Return: nothing.
+function module.MarkRaceSeen(player, raceName)
+	local p = Profiles[player]
+	if not p then
+		return
+	end
+	if not table.find(p.Data.RacesSeen, raceName) then
+		table.insert(p.Data.RacesSeen, raceName)
+	end
+	player:SetAttribute("RacesSeen", table.concat(p.Data.RacesSeen, ","))
 end
 
 -- dataManager.YieldUntilLoaded() - wait for a player's profile to load
