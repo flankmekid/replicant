@@ -35,10 +35,13 @@ end)
 
 local function questState(questData, player, questId)
 	local entry = DataManager.GetActiveQuestEntry(player, questId)
+	-- Seconds until a daily quest can be taken again, or 0.
+	local readyAt = questData.Cooldowns[questId]
 	return {
 		active = entry ~= nil,
 		completed = table.find(questData.Completed, questId) ~= nil,
 		progress = entry and entry.Progress or 0,
+		cooldown = if type(readyAt) == "number" then math.max(0, readyAt - os.time()) else 0,
 	}
 end
 

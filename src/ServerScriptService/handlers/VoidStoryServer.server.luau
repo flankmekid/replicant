@@ -2,40 +2,21 @@
 --
 -- The world side of the Void storyline (QuestConfig VoidStory2 to VoidStory4): the
 -- quest marker parts, the abandoned Voidwalker camp east of Redmore, and the last
--- fight. Hierophant Caelis rises at the Spire of the Azim when a player on the last
--- chapter comes near, and everyone on that chapter who fought her gets the credit.
+-- fight: Hierophant Caelis, a StoryBoss that rises at the Spire of the Azim.
 -- The other story steps are reported by VoidRiftServer (RiftCleared), VoidShopServer
 -- (MerchantTalk), and LoreServer (Lore:vw_orders).
 
-local Players = game:GetService("Players")
 local ServerScriptService = game:GetService("ServerScriptService")
 local Workspace = game:GetService("Workspace")
 
-local BossAI = require(ServerScriptService.ai.BossAI)
-local WorldEvents = require(ServerScriptService.modules.WorldEvents)
 local VoidVisuals = require(ServerScriptService.modules.VoidVisuals)
 local VoidRiftConfig = require(ServerScriptService.modules.VoidRiftConfig)
-local QuestManager = require(ServerScriptService.modules.QuestServer)
-
-local questId = "VoidStory4"
-local bossMob = "MasterKnight"
-local bossName = "Hierophant Caelis"
-local bossHealthMult = 3.2
--- Studs from the arena: a player on the chapter this close wakes her, she gives up when
--- no such player is within leashRadius for leashTime seconds, and creditRadius is how
--- close a player must be when she falls.
-local triggerRadius = 110
-local leashRadius = 280
-local leashTime = 45
-local creditRadius = 240
--- Seconds before she can rise again after she falls or gives up.
-local riseDelay = 20
+local StoryBoss = require(ServerScriptService.modules.StoryBoss)
 
 local campCenter = Vector3.new(2798, 147, -3262)
 local arenaPoint = Vector3.new(1240, 143, -6478)
 
 local violet = VoidRiftConfig.Color
-local gold = Color3.fromRGB(200, 180, 120)
 
 local function groundAt(position: Vector3, ignore: { Instance }): Vector3
 	local params = RaycastParams.new()
@@ -189,36 +170,6 @@ buildCamp()
 -- Hierophant Caelis.
 ---------------------------------------------------------------------------------------
 
-local boss = nil
-local riseAllowedAt = 0
-local lastSeenAt = 0
-
-local function rootOf(player: Player): BasePart?
-	local character = player.Character
-	local root = character and character:FindFirstChild("HumanoidRootPart")
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if root and humanoid and humanoid.Health > 0 then
-		return root :: BasePart
-	end
-	return nil
-end
-
--- The players on the last chapter's fight step within a radius of the arena.
-local function challengersWithin(radius: number): { Player }
-	local found = {}
-	for _, player in ipairs(Players:GetPlayers()) do
-		local root = rootOf(player)
-		if
-			root
-			and (root.Position - arenaGround).Magnitude <= radius
-			and QuestManager.GetStep(player, questId) == 0
-		then
-			table.insert(found, player)
-		end
-	end
-	return found
-end
-
 -- A ring of violet shards floating over her head: the hollow crown.
 local function crown(model: Model)
 	local head = model:FindFirstChild("Head")
@@ -252,70 +203,23 @@ local function crown(model: Model)
 	light.Parent = head
 end
 
-local function rise(challengers: { Player })
-	local spawned = BossAI.Spawn(bossMob, CFrame.new(arenaGround + Vector3.new(0, 3, 0)))
-	if not spawned then
-		warn(`[VoidStoryServer] Could not spawn {bossMob} as {bossName}.`)
-		riseAllowedAt = os.clock() + riseDelay
-		return
-	end
-	spawned.Respawn = nil
-	local model = spawned.Model
-	model:SetAttribute("LiturgyWorth", 0)
-	model:SetAttribute("Voidtouched", true)
-	local humanoid = model:FindFirstChildOfClass("Humanoid")
-	humanoid.DisplayName = bossName
-	humanoid.MaxHealth *= bossHealthMult
-	humanoid.Health = humanoid.MaxHealth
-	VoidVisuals.Highlight(model, "Voidtouched", 0.55)
-	crown(model)
-
-	boss = spawned
-	lastSeenAt = os.clock()
-	WorldEvents.Announce(
-		"The Hollow Crown",
-		"Hierophant Caelis has broken the seal.",
-		violet,
-		challengers,
-		"Void"
-	)
-
-	humanoid.Died:Once(function()
-		local winners = challengersWithin(creditRadius)
-		for _, player in ipairs(winners) do
-			QuestManager.Signal(player, "HollowCrown")
-		end
-		WorldEvents.Announce(
-			"Caelis Falls",
-			"The seal holds. Return to Sidurgu.",
-			gold,
-			winners,
-			"Void"
-		)
-		boss = nil
-		riseAllowedAt = os.clock() + riseDelay
-	end)
-end
-
-task.spawn(function()
-	while true do
-		task.wait(2)
-		if boss then
-			if boss.Dead then
-				continue
-			end
-			if #challengersWithin(leashRadius) > 0 then
-				lastSeenAt = os.clock()
-			elseif os.clock() - lastSeenAt > leashTime then
-				BossAI.Despawn(boss)
-				boss = nil
-				riseAllowedAt = os.clock() + riseDelay
-			end
-		elseif os.clock() >= riseAllowedAt then
-			local challengers = challengersWithin(triggerRadius)
-			if #challengers > 0 then
-				rise(challengers)
-			end
-		end
-	end
-end)
+StoryBoss.Register({
+	QuestId = "VoidStory4",
+	Step = 0,
+	Event = "HollowCrown",
+	Mob = "MasterKnight",
+	Name = "Hierophant Caelis",
+	HealthMult = 3.2,
+	Arena = arenaPoint,
+	Color = violet,
+	RiseTitle = "The Hollow Crown",
+	RiseBody = "Hierophant Caelis has broken the seal.",
+	FallTitle = "Caelis Falls",
+	FallBody = "The seal holds. Return to Sidurgu.",
+	BannerStyle = "Void",
+	Dress = function(model)
+		model:SetAttribute("Voidtouched", true)
+		VoidVisuals.Highlight(model, "Voidtouched", 0.55)
+		crown(model)
+	end,
+})

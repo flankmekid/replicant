@@ -14,6 +14,7 @@ local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
 
 local QuestUpdateRemote = ReplicatedStorage.QuestSystem:WaitForChild("QuestUpdate")
 local QuestActionRemote = ReplicatedStorage.QuestSystem:WaitForChild("QuestAction")
@@ -96,6 +97,13 @@ end
 local function refreshDetailVisible()
 	local onQuestsTab = (JournalFrame:GetAttribute("Tab") or "Quests") == "Quests"
 	QuestDetailFrame.Visible = onQuestsTab and selectedId ~= nil and activeQuests[selectedId] ~= nil
+end
+
+-- The quest's definition from this client's own QuestConfig. The copy in a remote payload
+-- loses the [0] entries of Steps, StepEvents, and StepTargets: a table keyed from 0 is not
+-- an array, so its numeric keys do not survive the trip.
+local function questDef(questId, sent)
+	return QuestConfig.Quests[questId] or sent
 end
 
 local function destroyMarker()
@@ -782,7 +790,8 @@ QuestUpdateRemote.OnClientEvent:Connect(function(action, payload)
 		if not payload then
 			return
 		end
-		activeQuests[payload.Id] = { Data = payload.Data, Progress = payload.Progress or 0 }
+		activeQuests[payload.Id] =
+			{ Data = questDef(payload.Id, payload.Data), Progress = payload.Progress or 0 }
 		if journalOpen then
 			rebuildQuestList()
 		end
@@ -871,7 +880,8 @@ QuestUpdateRemote.OnClientEvent:Connect(function(action, payload)
 		end
 		activeQuests = {}
 		for _, entry in ipairs(payload) do
-			activeQuests[entry.Id] = { Data = entry.Data, Progress = entry.Progress or 0 }
+			activeQuests[entry.Id] =
+				{ Data = questDef(entry.Id, entry.Data), Progress = entry.Progress or 0 }
 		end
 		if selectedId and not activeQuests[selectedId] then
 			selectedId = nil
@@ -902,6 +912,105 @@ QuestDetailFrame.Visible = false
 ClassQuestBanner.Visible = false
 EmptyLabel.Visible = false
 CompleteFrame.Visible = false
+
+-- Quest sites: a place where a step is done by hand, such as laying the crests at the
+-- Kensei stone. Each site's prompt lives on a part only this client has, and shows only
+-- while one of the player's quests waits on it. The server checks the rest.
+local QuestSiteRemote = ReplicatedStorage.QuestSystem:WaitForChild("QuestSite")
+local siteParts = {}
+
+local function siteFlare(position)
+	local part = Instance.new("Part")
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.Transparency = 1
+	part.Position = position + Vector3.new(0, 3, 0)
+	part.Parent = Workspace
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(255, 196, 120)
+	light.Range = 22
+	light.Brightness = 4
+	light.Parent = part
+	TweenService:Create(light, TweenInfo.new(4), { Brightness = 0 }):Play()
+	game:GetService("Debris"):AddItem(part, 4.5)
+end
+
+local function refreshSites()
+	local waiting = {}
+	for _, entry in pairs(activeQuests) do
+		local events = entry.Data.StepEvents
+		local event = events and events[entry.Progress]
+		if type(event) == "string" and string.sub(event, 1, 5) == "Site:" then
+			waiting[string.sub(event, 6)] = true
+		end
+	end
+	for siteId, site in pairs(QuestConfig.Sites) do
+		local part = siteParts[siteId]
+		if waiting[siteId] and not part then
+			part = Instance.new("Part")
+			part.Name = "QuestSite_" .. siteId
+			part.Anchored = true
+			part.CanCollide = false
+			part.CanQuery = false
+			part.Transparency = 1
+			part.Size = Vector3.new(1, 1, 1)
+			part.Position = site.Position + Vector3.new(0, 2, 0)
+			part.Parent = Workspace
+			-- A faint gold glow on the ground shows where to stand.
+			local glow = Instance.new("Part")
+			glow.Name = "Glow"
+			glow.Anchored = true
+			glow.CanCollide = false
+			glow.CanQuery = false
+			glow.CastShadow = false
+			glow.Shape = Enum.PartType.Cylinder
+			glow.Size = Vector3.new(0.1, 4, 4)
+			local params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = { part, Player.Character }
+			local hit = Workspace:Raycast(
+				site.Position + Vector3.new(0, 5, 0),
+				Vector3.new(0, -20, 0),
+				params
+			)
+			local ground = if hit then hit.Position else site.Position
+			glow.CFrame = CFrame.new(ground + Vector3.new(0, 0.05, 0))
+				* CFrame.Angles(0, 0, math.rad(90))
+			glow.Color = Color3.fromRGB(200, 180, 120)
+			glow.Material = Enum.Material.Neon
+			glow.Transparency = 0.88
+			glow.Parent = part
+			local light = Instance.new("PointLight")
+			light.Color = Color3.fromRGB(255, 220, 160)
+			light.Range = 8
+			light.Brightness = 0.8
+			light.Parent = part
+			local prompt = Instance.new("ProximityPrompt")
+			prompt.ActionText = site.Action
+			prompt.ObjectText = site.Object
+			prompt.HoldDuration = 0.6
+			prompt.MaxActivationDistance = 10
+			prompt.RequiresLineOfSight = false
+			prompt.Parent = part
+			prompt.Triggered:Connect(function()
+				QuestSiteRemote:FireServer(siteId)
+				if site.Night and Lighting:GetAttribute("IsNight") then
+					siteFlare(site.Position)
+				end
+			end)
+			siteParts[siteId] = part
+		elseif not waiting[siteId] and part then
+			part:Destroy()
+			siteParts[siteId] = nil
+		end
+	end
+end
+
+-- After the main handler has applied the update.
+QuestUpdateRemote.OnClientEvent:Connect(function()
+	task.defer(refreshSites)
+end)
 
 local QuestReadyRemote = ReplicatedStorage:WaitForChild("QuestSystem"):WaitForChild("QuestReady")
 QuestReadyRemote:FireServer()

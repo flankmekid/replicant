@@ -1,10 +1,10 @@
 -- SPDX-License-Identifier: MIT
 --
--- The lore codex in the world. For each entry in LoreConfig, this builds an object on the
--- ground at its Position (a carved tablet, a book on a lectern, or a violet echo of the
--- Void) with a prompt. Reading one records it in the save, pays a few Void Shards the
--- first time, tells quests about it (QuestManager.Signal "Lore:<id>"), and opens the
--- page on the client. Reading every entry grants the codex title.
+-- The lore codex in the world. For each entry in LoreConfig with a Position, this builds
+-- an object on the ground there (a carved tablet, a book on a lectern, or a violet echo
+-- of the Void) with a prompt. Reading one goes through LoreService, which saves it, pays
+-- the first-read shards, tells the quests, and opens the page. Entries without a
+-- Position are quest rewards and have no object.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
@@ -12,23 +12,7 @@ local Workspace = game:GetService("Workspace")
 local CollectionService = game:GetService("CollectionService")
 
 local LoreConfig = require(ReplicatedStorage.modules.LoreConfig)
-local DataManager = require(ServerScriptService.modules.dataManager)
-local IchorDrops = require(ServerScriptService.modules.IchorDrops)
-local QuestManager = require(ServerScriptService.modules.QuestServer)
-local TitleManager = require(ServerScriptService.modules.TitleManager)
-
-local loreFolder = ReplicatedStorage:FindFirstChild("Lore")
-if not loreFolder then
-	loreFolder = Instance.new("Folder")
-	loreFolder.Name = "Lore"
-	loreFolder.Parent = ReplicatedStorage
-end
-local readRemote = loreFolder:FindFirstChild("Read")
-if not readRemote then
-	readRemote = Instance.new("RemoteEvent")
-	readRemote.Name = "Read"
-	readRemote.Parent = loreFolder
-end
+local LoreService = require(ServerScriptService.modules.LoreService)
 
 local objectsFolder = Instance.new("Folder")
 objectsFolder.Name = "LoreObjects"
@@ -38,11 +22,6 @@ local gold = Color3.fromRGB(200, 180, 120)
 local violet = Color3.fromRGB(138, 86, 214)
 local stone = Color3.fromRGB(70, 68, 64)
 local wood = Color3.fromRGB(74, 54, 38)
-
-local entryCount = 0
-for _ in pairs(LoreConfig.Entries) do
-	entryCount += 1
-end
 
 -- Finds the ground under a point. Invisible volumes (spawn pads, zone parts) do not
 -- collide, so they are skipped.
@@ -251,21 +230,10 @@ local builders = {
 	Echo = buildEcho,
 }
 
-local function onRead(player: Player, loreId: string, position: Vector3)
-	local isNew = DataManager.MarkLoreFound(player, loreId)
-	if isNew and LoreConfig.ShardsPerEntry > 0 then
-		IchorDrops.Give(player, LoreConfig.ShardsPerEntry, position)
-	end
-	readRemote:FireClient(player, loreId, isNew)
-
-	QuestManager.Signal(player, "Lore:" .. loreId)
-
-	if isNew and #DataManager.GetLoreFound(player) >= entryCount then
-		TitleManager.Grant(player, LoreConfig.CompletionTitle)
-	end
-end
-
 for loreId, entry in pairs(LoreConfig.Entries) do
+	if not entry.Position then
+		continue
+	end
 	local builder = builders[entry.Kind]
 	if not builder then
 		warn(`[LoreServer] Lore entry {loreId} has an unknown Kind {entry.Kind}.`)
@@ -293,6 +261,6 @@ for loreId, entry in pairs(LoreConfig.Entries) do
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = anchor
 	prompt.Triggered:Connect(function(player)
-		onRead(player, loreId, anchor.Position)
+		LoreService.Record(player, loreId, anchor.Position)
 	end)
 end

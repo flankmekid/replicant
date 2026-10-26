@@ -121,10 +121,13 @@ local function fillEntry(holder: Instance, loreId: string, titleSize: number)
 		Auto = Enum.AutomaticSize.Y,
 		Order = 1,
 	})
-	local kind = if entry.Kind == "Echo"
-		then "an echo"
-		elseif entry.Kind == "Tablet" then "a tablet"
-		else "a journal"
+	local kindNames = {
+		Echo = "an echo",
+		Tablet = "a tablet",
+		Journal = "a journal",
+		Account = "as told to you",
+	}
+	local kind = kindNames[entry.Kind] or "a journal"
 	text(holder, {
 		Text = entry.Region .. ", " .. kind,
 		FontFace = italic,
@@ -315,7 +318,7 @@ reader.AnchorPoint = Vector2.new(0.5, 0.5)
 reader.Position = UDim2.fromScale(0.5, 0.5)
 reader.Size = UDim2.fromScale(0.36, 0.56)
 reader.BackgroundColor3 = C.bg
-reader.BackgroundTransparency = 0.08
+reader.BackgroundTransparency = 0.02
 reader.BorderSizePixel = 0
 reader.Parent = readerGui
 local readerCorner = Instance.new("UICorner")

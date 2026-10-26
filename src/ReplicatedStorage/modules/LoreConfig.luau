@@ -6,15 +6,17 @@
 -- them by region, in the order of Regions.
 --
 -- Kind sets the look and the prompt: "Tablet" is a carved stone (Read), "Journal" is a
--- book on a lectern (Read), and "Echo" is a violet mote of the Void (Listen).
+-- book on a lectern (Read), and "Echo" is a violet mote of the Void (Listen). An entry
+-- without a Position has no object in the world: a quest gives it (LoreReward, or a
+-- quest site's GrantsLore). "Account" is a story an NPC tells, and has no object.
 
 local LoreConfig = {}
 
 export type Entry = {
 	Title: string,
 	Region: string,
-	Kind: "Tablet" | "Journal" | "Echo",
-	Position: Vector3,
+	Kind: "Tablet" | "Journal" | "Echo" | "Account",
+	Position: Vector3?,
 	Text: { string },
 }
 
@@ -24,6 +26,7 @@ LoreConfig.Regions = {
 	"Ashenmere",
 	"The Verdant Wound",
 	"Vael's Rest",
+	"Redmore",
 	"The Void",
 	"The Voidwalkers",
 }
@@ -150,6 +153,56 @@ LoreConfig.Entries = {
 			"THEY TOLD US THE WAR WOULD END WHEN THE KING DID.",
 			"The King ended. The war never heard about it.",
 			"We are waiting for someone to come back and tell us it is over. We have forgotten who.",
+		},
+	},
+
+	-- Given by quests.
+	karu_account = {
+		Title = "Karu's Account",
+		Region = "The Order",
+		Kind = "Account",
+		Text = {
+			"I carried the Order's banner for nine years. Hadrien handed it to me himself, the day the light came up out of the valley.",
+			"He sent me to find the relief column. I rode for three days and found nothing but road. When I came back the gate was shut, and the men on the walls did not turn their heads.",
+			"I have sat on this hill ever since. Someone has to remember they were men.",
+		},
+	},
+	samurai_poem = {
+		Title = "A Samurai's Death Poem",
+		Region = "Ashenmere",
+		Kind = "Account",
+		Text = {
+			"Red fog on the water. My brothers kneel in the ash, and do not get up.",
+			"Written on the back of a clan crest in a steady hand. The Trembling Samurai says it was his brother's. He says his brother was the brave one.",
+		},
+	},
+	wick_answer = {
+		Title = "What Wick Knows",
+		Region = "The Verdant Wound",
+		Kind = "Account",
+		Text = {
+			"The golems came first. Before the Verdis. The Elezen wanted a guardian that would not eat, or sleep, or ask to be paid.",
+			"Wood for patience. Stone for weight. When neither was enough, they bound the two together and called it an amalgam. It did not like being two things.",
+			"The forest kept them. The forest keeps everything. That is what a wound does.",
+		},
+	},
+	yuna_note = {
+		Title = "Yuna's Last Note",
+		Region = "Redmore",
+		Kind = "Journal",
+		Text = {
+			"Saru, if you find this: I went into the tall building because I heard someone crying. It wasn't someone.",
+			"Don't come in after me. Go home and light the lamp on the sill like we used to, so I can find my way if I get out.",
+			"I'm sorry about the supplies. I'm sorry about everything. Yuna.",
+		},
+	},
+	saru_vigil = {
+		Title = "Saru's Vigil",
+		Region = "Redmore",
+		Kind = "Account",
+		Text = {
+			"She used to call Redmore the last safe place, and then laugh, because nowhere is.",
+			"I put her lamp on the sill every night anyway. You lit the other one. Between the two of them, maybe she finds her way.",
 		},
 	},
 

@@ -1228,6 +1228,10 @@ local function onBossDeath(boss, cfg)
 			if qm and cfg.QuestId then
 				qm.IncrementProgress(topPlayer, cfg.QuestId, 1)
 			end
+			-- Kill steps of quests, such as heartwood from Wood Golems (StepEvents "Kill:<mob>").
+			if qm then
+				qm.Signal(topPlayer, "Kill:" .. boss.Name)
+			end
 			if cfg.ItemDrop and math.random() <= (cfg.ItemDropChance or 0) then
 				local irm = _G.ItemRewardManager
 				if irm then

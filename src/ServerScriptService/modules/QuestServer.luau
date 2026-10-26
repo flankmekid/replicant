@@ -4,6 +4,7 @@
 -- quest, the NPC start and turn-in checks, and the class quest and hybrid skill
 -- reconcilers. The reconciler design is in docs/systems-design.md.
 
+local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
@@ -12,12 +13,16 @@ local QuestUpdateRemote = ReplicatedStorage.QuestSystem:WaitForChild("QuestUpdat
 local DataManager = require(ServerScriptService.modules.dataManager)
 local SkillConfig = require(ReplicatedStorage.modules.SkillConfig)
 local IchorDrops = require(ServerScriptService.modules.IchorDrops)
+local LoreService = require(ServerScriptService.modules.LoreService)
+local WorldEvents = require(ServerScriptService.modules.WorldEvents)
 
 local QuestManager = {}
 
 -- How far from a quest NPC a player may be when the client asks to start or turn in a
 -- quest there. The dialogue prompts reach about 10 studs; the rest is latency slack.
 local npcRange = 35
+-- The same for a quest site, which the player reaches on foot.
+local siteRange = 20
 
 local function buildPayload(questId, progress)
 	local def = QuestConfig.Quests[questId]
@@ -88,6 +93,12 @@ function QuestManager.AssignQuest(player, questId)
 		end
 	end
 
+	-- A daily quest waits out its cooldown after each clear.
+	local readyAt = questData.Cooldowns[questId]
+	if questDef.Cooldown and type(readyAt) == "number" and os.time() < readyAt then
+		return
+	end
+
 	DataManager.SetActiveQuest(player, questId)
 
 	QuestUpdateRemote:FireClient(player, "New", buildPayload(questId, 0))
@@ -144,6 +155,21 @@ function QuestManager.IncrementProgress(player, questId, amount)
 	end
 end
 
+-- The weapon that a quest's XPReward goes to: the one in hand, or else the one in the
+-- backpack.
+local function heldWeapon(player)
+	for _, container in ipairs({ player.Character, player:FindFirstChildOfClass("Backpack") }) do
+		if container then
+			for _, tool in ipairs(container:GetChildren()) do
+				if tool:IsA("Tool") and SkillConfig.WeaponFamily[tool.Name] then
+					return tool.Name
+				end
+			end
+		end
+	end
+	return nil
+end
+
 -- QuestManager.CompleteQuest() - complete an active quest and give its rewards
 -- @player: the player
 -- @questId: the quest ID
@@ -172,6 +198,18 @@ function QuestManager.CompleteQuest(player, questId)
 	if questDef.ShardReward and questDef.ShardReward > 0 then
 		IchorDrops.Give(player, questDef.ShardReward, nil)
 	end
+	if questDef.XPReward and questDef.XPReward > 0 then
+		local weapon = heldWeapon(player)
+		if weapon then
+			DataManager.AddWeaponXP(player, weapon, questDef.XPReward)
+		end
+	end
+	if questDef.Cooldown then
+		local questData = DataManager.GetQuestData(player)
+		if questData then
+			questData.Cooldowns[questId] = os.time() + questDef.Cooldown
+		end
+	end
 
 	QuestUpdateRemote:FireClient(player, "Complete", { Id = questId })
 	sendTracked(player)
@@ -187,6 +225,9 @@ function QuestManager.CompleteQuest(player, questId)
 		else
 			warn(`[QuestServer] ItemRewardManager is missing, so {player.Name} got no reward.`)
 		end
+	end
+	for _, loreId in ipairs(questDef.LoreReward or {}) do
+		LoreService.Record(player, loreId, nil)
 	end
 	if questDef.TitleReward then
 		local titleManager = _G.TitleManager
@@ -214,8 +255,8 @@ end
 -- @event: the event name, such as "RiftCleared", "MerchantTalk", or "Lore:<id>"
 --
 -- A quest lists in StepEvents which event finishes each step, keyed by the progress at
--- that step. Every active quest of the player that waits on this event at its current
--- step advances by one.
+-- that step, and StepChance can give that step a chance to count. Every active quest of
+-- the player that waits on this event at its current step advances by one.
 --
 -- Return: true if any quest advanced.
 function QuestManager.Signal(player, event)
@@ -223,7 +264,11 @@ function QuestManager.Signal(player, event)
 	for _, entry in ipairs(DataManager.GetAllActiveQuests(player)) do
 		local def = QuestConfig.Quests[entry.Id]
 		if def and def.StepEvents and def.StepEvents[entry.Progress] == event then
-			table.insert(advanced, entry.Id)
+			-- StepChance makes a step a drop: only some of the events count.
+			local chance = def.StepChance and def.StepChance[entry.Progress]
+			if not chance or math.random() <= chance then
+				table.insert(advanced, entry.Id)
+			end
 		end
 	end
 	-- Advance after the scan: a completed quest leaves the list being read.
@@ -318,6 +363,58 @@ function QuestManager.ClientComplete(player, questId)
 		return
 	end
 	QuestManager.CompleteQuest(player, questId)
+end
+
+-- QuestManager.UseSite() - do a quest's action at a place in the world
+-- @player: the player
+-- @siteId: a key in QuestConfig.Sites
+--
+-- The client shows a site's prompt only while a quest waits on it, but the server checks
+-- again: the player must stand at the site, meet its Night and RequiresItem rules, and
+-- have a quest step waiting on "Site:<id>". A site can grant a lore entry as it is used.
+--
+-- Return: nothing.
+function QuestManager.UseSite(player, siteId)
+	local site = QuestConfig.Sites[siteId]
+	if not site then
+		return
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root or (root.Position - site.Position).Magnitude > siteRange then
+		return
+	end
+
+	local waiting = false
+	for _, entry in ipairs(DataManager.GetAllActiveQuests(player)) do
+		local def = QuestConfig.Quests[entry.Id]
+		if def and def.StepEvents and def.StepEvents[entry.Progress] == "Site:" .. siteId then
+			waiting = true
+			break
+		end
+	end
+	if not waiting then
+		return
+	end
+
+	if site.Night and not Lighting:GetAttribute("IsNight") then
+		WorldEvents.Announce(
+			site.Object,
+			site.NightHint or "Come back after dark.",
+			nil,
+			{ player }
+		)
+		return
+	end
+	if site.RequiresItem and not DataManager.HasItem(player, site.RequiresItem) then
+		WorldEvents.Announce(site.Object, `You need the {site.RequiresItem}.`, nil, { player })
+		return
+	end
+
+	if site.GrantsLore then
+		LoreService.Record(player, site.GrantsLore, site.Position)
+	end
+	QuestManager.Signal(player, "Site:" .. siteId)
 end
 
 -- QuestManager.AbandonQuest() - drop an active quest without completing it
