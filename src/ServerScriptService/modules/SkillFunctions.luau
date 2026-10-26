@@ -562,7 +562,7 @@ function module.Whirlwind(player)
 	animationHandler.LoadAnim(character, "JudgementCut", "rbxassetid://129202616365258", nil, false)
 	playSound(character, ReplicatedStorage.assets.sounds.greatsword.woosh)
 
-	-- One list for the spin and the slam, so a target takes the skill's damage once.
+	-- The only hit is the slam at the end, as the blade swings down.
 	local alreadyHit = {}
 
 	task.delay(0.5, function()
@@ -578,30 +578,6 @@ function module.Whirlwind(player)
 		applyDashEffect(character)
 		task.delay(0.5, function()
 			applyDashEffect(character)
-		end)
-
-		-- Whirlwind moves and fights at once: the spin hits what it passes through on the
-		-- way, before the slam where it lands.
-		local spin =
-			hitboxClass.new({ SizeOrPart = 7, SpatialOption = "InRadius", DebounceTime = 1 })
-		spin:WeldTo(root, CFrame.new(0, 0, -2))
-		spin:Start()
-		spin.HitSomeone:Connect(function(hitCharsTable)
-			processHit(
-				player,
-				character,
-				hitCharsTable,
-				alreadyHit,
-				15,
-				"Greatsword",
-				15,
-				0.5,
-				0,
-				root
-			)
-		end)
-		task.delay(0.9, function()
-			spin:Destroy()
 		end)
 	end)
 
