@@ -13,6 +13,10 @@ local QuestConfig = {}
 -- server starts or completes a quest for a client only when the player stands near
 -- that NPC. A quest without a TurnIn cannot be completed by the client at all: the
 -- server completes it (kills, pickups, attuning).
+--
+-- Steps is the text of each step, keyed by the progress at that step. StepTargets
+-- moves the quest marker per step (a Workspace part name, or false for no marker).
+-- StepEvents names the world event that finishes a step; see QuestManager.Signal.
 QuestConfig.Quests = {
 	["ArcQuest1"] = {
 		Giver = { "DialoguePrompts", "ArcTutorial" },
@@ -93,7 +97,8 @@ QuestConfig.Quests = {
 		MaxProgress = 2,
 		LiturgyReward = 0,
 		TargetPartName = "SidurguShardMarker",
-		NextQuest = nil,
+		StepTargets = { [0] = "SidurguShardMarker", [1] = "SidurguMarker" },
+		NextQuest = "VoidStory2",
 		Prerequisite = nil,
 		Repeatable = false,
 		ClassQuest = false,
@@ -122,6 +127,72 @@ QuestConfig.Quests = {
 			[0] = "Look for Yuna.",
 			[1] = "Tell Saru the bad news.",
 		},
+	},
+
+	-- The Void storyline. SidurguErrand is its first chapter.
+
+	["VoidStory2"] = {
+		Giver = { "DialoguePrompts", "Sidurgu" },
+		TurnIn = { "DialoguePrompts", "Sidurgu" },
+		Title = "The Slowing",
+		Description = "The rifts are opening more often than the Void should allow. Sidurgu wants to know what comes through them.",
+		Type = "Main",
+		MaxProgress = 2,
+		LiturgyReward = 1500,
+		ShardReward = 20,
+		TargetPartName = "SidurguMarker",
+		StepTargets = { [0] = false, [1] = "SidurguMarker" },
+		StepEvents = { [0] = "RiftCleared" },
+		Steps = {
+			[0] = "Clear a Void Rift: slay its Warden or seal its cache.",
+			[1] = "Bring what you found to Sidurgu.",
+		},
+		Prerequisite = "SidurguErrand",
+		NextQuest = "VoidStory3",
+		Repeatable = false,
+	},
+	["VoidStory3"] = {
+		Giver = { "DialoguePrompts", "Sidurgu" },
+		TurnIn = { "DialoguePrompts", "Sidurgu" },
+		Title = "The Silent Camp",
+		Description = "The Warden wore a Voidwalker's sigil. Find the Voidwalkers' camp east of Redmore and learn what they are doing.",
+		Type = "Main",
+		MaxProgress = 3,
+		LiturgyReward = 2500,
+		ShardReward = 30,
+		TargetPartName = "VoidwalkerCampMarker",
+		StepTargets = { [0] = "VoidwalkerCampMarker", [1] = false, [2] = "SidurguMarker" },
+		StepEvents = { [0] = "Lore:vw_orders", [1] = "MerchantTalk" },
+		Steps = {
+			[0] = "Search the Voidwalker camp east of Redmore for their orders.",
+			[1] = "Ask the Void Merchant who sells her the shards. She trades only at night.",
+			[2] = "Tell Sidurgu what the Voidwalkers are planning.",
+		},
+		Prerequisite = "VoidStory2",
+		NextQuest = "VoidStory4",
+		Repeatable = false,
+	},
+	["VoidStory4"] = {
+		Giver = { "DialoguePrompts", "Sidurgu" },
+		TurnIn = { "DialoguePrompts", "Sidurgu" },
+		Title = "The Hollow Crown",
+		Description = "Hierophant Caelis has gone to the Spire of the Azim to break the seal over the King's ruin. Stop her.",
+		Type = "Main",
+		MaxProgress = 2,
+		LiturgyReward = 5000,
+		ShardReward = 60,
+		TitleReward = "the Voidwalker",
+		RewardItems = { "AshenWatcher", "AbyssalHelmet" },
+		TargetPartName = "HollowCrownMarker",
+		StepTargets = { [0] = "HollowCrownMarker", [1] = "SidurguMarker" },
+		StepEvents = { [0] = "HollowCrown" },
+		Steps = {
+			[0] = "Stop Hierophant Caelis at the Spire of the Azim.",
+			[1] = "Return to Sidurgu.",
+		},
+		Prerequisite = "VoidStory3",
+		NextQuest = nil,
+		Repeatable = false,
 	},
 
 	-- Sword class quests.

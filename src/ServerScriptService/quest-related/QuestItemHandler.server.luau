@@ -27,6 +27,24 @@ local itemHandlers = {
 		end
 	end,
 
+	-- The Void storyline's end: the Voidwalker's mantle and mask. Both used to be sold,
+	-- so a player who bought them already keeps them.
+	AshenWatcher = function(player)
+		if not DataManager.OwnsArmor(player, "Ashen Watcher") then
+			DataManager.AddArmor(player, "Ashen Watcher")
+		end
+	end,
+
+	AbyssalHelmet = function(player)
+		if DataManager.HasItem(player, "Abyssal Helmet") then
+			return
+		end
+		local inv = InventoryManager.GetInventory(player)
+		if inv then
+			inv:AddItem("Abyssal Helmet", 1)
+		end
+	end,
+
 	Lantern = function(player)
 		-- Only one per player.
 		if DataManager.HasItem(player, "Lantern") then
@@ -42,7 +60,7 @@ local itemHandlers = {
 
 -- ItemRewardManager.GiveReward() - give a player a quest reward item
 -- @player: the player
--- @itemName: the RewardItem key, "VoidSpire" or "Lantern"
+-- @itemName: a key of itemHandlers, such as "VoidSpire" or "AshenWatcher"
 --
 -- Does nothing for an unknown item or one the player already has.
 --

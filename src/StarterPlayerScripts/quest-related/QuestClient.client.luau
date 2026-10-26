@@ -132,6 +132,29 @@ local function createMarker(partName, questType)
 	activeMarker = bbGui
 end
 
+-- The marker part for the quest's current step. StepTargets[progress] overrides
+-- TargetPartName, and false there means no marker for that step.
+local function targetFor(def, progress)
+	if def.StepTargets then
+		local target = def.StepTargets[progress]
+		if target ~= nil then
+			return target or nil
+		end
+	end
+	return def.TargetPartName
+end
+
+-- The progress line: the current step's text for a quest with Steps, else "x / y".
+local function progressText(def, progress)
+	if def.Steps and def.Steps[progress] then
+		return def.Steps[progress]
+	end
+	if def.MaxProgress > 1 then
+		return progress .. " / " .. def.MaxProgress
+	end
+	return nil
+end
+
 local function updateTracker()
 	if not trackedId or not activeQuests[trackedId] then
 		TrackerFrame.Visible = false
@@ -153,15 +176,13 @@ local function updateTracker()
 	TrackerType.TextColor3 = def.Type == "Main" and Color3.fromRGB(255, 0, 0)
 		or Color3.fromRGB(150, 150, 150)
 
-	if def.MaxProgress > 1 then
-		TrackerProgress.Visible = true
-		TrackerProgress.Text = entry.Progress .. " / " .. def.MaxProgress
-	else
-		TrackerProgress.Visible = false
-	end
+	local line = progressText(def, entry.Progress)
+	TrackerProgress.Visible = line ~= nil
+	TrackerProgress.Text = line or ""
 
-	if def.TargetPartName then
-		createMarker(def.TargetPartName, def.Type)
+	local target = targetFor(def, entry.Progress)
+	if target then
+		createMarker(target, def.Type)
 	else
 		destroyMarker()
 	end
@@ -188,12 +209,9 @@ local function selectQuestInJournal(questId)
 	DetailType.TextColor3 = def.Type == "Main" and colorMain or colorSide
 	DetailDesc.Text = def.Description
 
-	if def.MaxProgress > 1 then
-		DetailProgress.Visible = true
-		DetailProgress.Text = entry.Progress .. " / " .. def.MaxProgress
-	else
-		DetailProgress.Visible = false
-	end
+	local line = progressText(def, entry.Progress)
+	DetailProgress.Visible = line ~= nil
+	DetailProgress.Text = line or ""
 
 	TrackToggleBtn.Text = (trackedId == questId) and "Untrack" or "Track"
 	AbandonBtn.Visible = not (def.ClassQuest == true)
@@ -326,9 +344,16 @@ local function queueBanner(questId, def)
 	end)
 end
 
-local function playCompleteUI(questName, liturgyReward)
+local function playCompleteUI(questName, liturgyReward, shardReward)
 	CompleteName.Text = questName
-	CompleteReward.Text = if liturgyReward > 0 then "+" .. liturgyReward .. " Liturgy" else ""
+	local rewards = {}
+	if liturgyReward > 0 then
+		table.insert(rewards, "+" .. liturgyReward .. " Liturgy")
+	end
+	if shardReward > 0 then
+		table.insert(rewards, "+" .. shardReward .. " Void Shards")
+	end
+	CompleteReward.Text = table.concat(rewards, "   ")
 
 	CompleteFrame.Position = offscreenPos
 	CompleteFrame.Visible = true
@@ -350,8 +375,11 @@ local function playCompleteUI(questName, liturgyReward)
 	CompleteFrame.Visible = false
 end
 
-local function queueCompleteUI(questName, liturgyReward)
-	table.insert(completeQueue, { name = questName, reward = liturgyReward })
+local function queueCompleteUI(questName, liturgyReward, shardReward)
+	table.insert(
+		completeQueue,
+		{ name = questName, reward = liturgyReward, shards = shardReward or 0 }
+	)
 	if completePlaying then
 		return
 	end
@@ -359,7 +387,7 @@ local function queueCompleteUI(questName, liturgyReward)
 	task.spawn(function()
 		while #completeQueue > 0 do
 			local next = table.remove(completeQueue, 1)
-			playCompleteUI(next.name, next.reward)
+			playCompleteUI(next.name, next.reward, next.shards)
 			task.wait(0.3)
 		end
 		completePlaying = false
@@ -445,8 +473,20 @@ end)
 
 -- The quest states the NPC icons use, refreshed in one request by reEvalAll.
 local questStates = {}
-local iconQuestIds =
-	{ "ArcQuest1", "Delivery1", "Delivery2", "Delivery3", "Samurai3", "Knight1", "SidurguErrand" }
+-- Sidurgu's chapters of the Void storyline, in order.
+local voidChapters = { "SidurguErrand", "VoidStory2", "VoidStory3", "VoidStory4" }
+local iconQuestIds = {
+	"ArcQuest1",
+	"Delivery1",
+	"Delivery2",
+	"Delivery3",
+	"Samurai3",
+	"Knight1",
+	"SidurguErrand",
+	"VoidStory2",
+	"VoidStory3",
+	"VoidStory4",
+}
 
 local function getQuestState(questId)
 	return questStates[questId] or { active = false, completed = false }
@@ -540,8 +580,19 @@ local npcDefs = {
 			return m and m:FindFirstChild("HumanoidRootPart")
 		end,
 		isAvailable = function()
-			local s = getQuestState("SidurguErrand")
-			return not s.active and not s.completed
+			for i, questId in ipairs(voidChapters) do
+				local s = getQuestState(questId)
+				local def = QuestConfig.Quests[questId]
+				local unlocked = i == 1 or getQuestState(voidChapters[i - 1]).completed
+				-- A chapter he can hand out, or one waiting to be turned in to him.
+				if unlocked and not s.active and not s.completed then
+					return true
+				end
+				if s.active and def and def.TurnIn and (s.progress or 0) >= def.MaxProgress - 1 then
+					return true
+				end
+			end
+			return false
 		end,
 	},
 	{
@@ -761,14 +812,7 @@ QuestUpdateRemote.OnClientEvent:Connect(function(action, payload)
 			end
 		end
 		if trackedId == payload.Id then
-			if payload.Max > 1 then
-				TrackerProgress.Visible = true
-				TrackerProgress.Text = payload.Progress .. " / " .. payload.Max
-			end
-			local entry = activeQuests[payload.Id]
-			if entry and entry.Data.TargetPartName then
-				createMarker(entry.Data.TargetPartName, entry.Data.Type)
-			end
+			updateTracker()
 		end
 		if journalOpen and selectedId == payload.Id then
 			selectQuestInJournal(payload.Id)
@@ -781,6 +825,7 @@ QuestUpdateRemote.OnClientEvent:Connect(function(action, payload)
 		local completedEntry = activeQuests[payload.Id]
 		local questName = completedEntry and completedEntry.Data.Title or "Quest Complete"
 		local liturgyReward = completedEntry and completedEntry.Data.LiturgyReward or 0
+		local shardReward = completedEntry and completedEntry.Data.ShardReward or 0
 
 		activeQuests[payload.Id] = nil
 
@@ -798,7 +843,7 @@ QuestUpdateRemote.OnClientEvent:Connect(function(action, payload)
 			rebuildQuestList()
 		end
 
-		queueCompleteUI(questName, liturgyReward)
+		queueCompleteUI(questName, liturgyReward, shardReward)
 
 		-- Check again after a short wait, so a repeatable quest can become available again.
 		task.delay(0.5, reEvalAll)

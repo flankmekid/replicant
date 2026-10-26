@@ -23,6 +23,7 @@ local WorldEvents = require(ServerScriptService.modules.WorldEvents)
 local VoidShardConfig = require(ReplicatedStorage.modules.VoidShardConfig)
 local SkillConfig = require(ReplicatedStorage.modules.SkillConfig)
 local VoidVisuals = require(ServerScriptService.modules.VoidVisuals)
+local QuestManager = require(ServerScriptService.modules.QuestServer)
 
 local shopFolder = ReplicatedStorage:WaitForChild("VoidShop")
 local shopRemote = shopFolder:WaitForChild("Shop") :: RemoteFunction
@@ -423,6 +424,16 @@ local function spawnMerchant()
 	prompt.MaxActivationDistance = 10
 	prompt.RequiresLineOfSight = false
 	prompt.Triggered:Connect(function(player)
+		-- The Void storyline sends the player here to ask about the shards. She answers
+		-- once, and the shop opens on the next visit.
+		if QuestManager.Signal(player, "MerchantTalk") then
+			tell(
+				player,
+				"The Void Merchant",
+				'"Walkers in grey bring them. I pay well and I ask nothing. Their Hierophant asked me when the moon would be full over the Azim. I told her."'
+			)
+			return
+		end
 		openShopRemote:FireClient(player, "Merchant")
 	end)
 	prompt.Parent = root

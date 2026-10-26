@@ -122,6 +122,8 @@ local ProfileTemplate = {
 	Attuned = {},
 
 	UnlockedTitles = {},
+	-- The lore entries the player has read, for the Journal's Lore tab.
+	LoreFound = {},
 	CurrentTitle = "",
 	PlayerKills = 0,
 	PlayerDeaths = 0,
@@ -218,6 +220,7 @@ function module.CreateSessionStats(player, profile)
 		table.insert(data.RacesSeen, data.Race)
 	end
 	player:SetAttribute("RacesSeen", table.concat(data.RacesSeen, ","))
+	player:SetAttribute("LoreFound", table.concat(data.LoreFound, ","))
 
 	local raceVal = Instance.new("StringValue")
 	raceVal.Name = "Race"
@@ -2121,6 +2124,33 @@ end
 function module.GetCurrentTitle(player)
 	local p = Profiles[player]
 	return p and p.Data.CurrentTitle or ""
+end
+
+-- dataManager.MarkLoreFound() - record that a player read a lore entry
+-- @player: the player
+-- @loreId: the entry ID in LoreConfig
+--
+-- Return: true the first time, false if it was already found or there is no profile.
+function module.MarkLoreFound(player, loreId)
+	local p = Profiles[player]
+	if not p then
+		return false
+	end
+	if table.find(p.Data.LoreFound, loreId) then
+		return false
+	end
+	table.insert(p.Data.LoreFound, loreId)
+	player:SetAttribute("LoreFound", table.concat(p.Data.LoreFound, ","))
+	return true
+end
+
+-- dataManager.GetLoreFound() - get the lore entries a player has read
+-- @player: the player
+--
+-- Return: an array of entry IDs.
+function module.GetLoreFound(player)
+	local p = Profiles[player]
+	return p and p.Data.LoreFound or {}
 end
 
 -- dataManager.GetUnlockedTitles() - get a player's titles

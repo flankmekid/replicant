@@ -144,7 +144,8 @@ module.Armors = {
 		HPBuff = 1.15,
 		DefBuff = 0.85,
 		DmgBuff = 1.45,
-		Cost = 4500,
+		-- Not sold: it is the reward for the Void storyline (VoidStory4).
+		QuestReward = true,
 	},
 }
 

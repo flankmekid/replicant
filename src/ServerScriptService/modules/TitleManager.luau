@@ -44,6 +44,10 @@ TitleManager.Titles = {
 	["the Unfound"] = { Liturgy = 0, Description = "Reach level 25 with any weapon." },
 	["the Replicant"] = { Liturgy = 0, Description = "Reach level 25 with all weapons." },
 
+	-- Story and exploration titles.
+	["the Voidwalker"] = { Liturgy = 0, Description = "Stop the Hierophant at the Azim." },
+	["the Archivist"] = { Liturgy = 1000, Description = "Read every lore entry in the world." },
+
 	-- Developer titles, granted by UserId.
 	["Angel's Thanatos"] = {
 		Liturgy = 6700,
@@ -128,6 +132,17 @@ local function grantTitle(player, titleName)
 
 	-- Refreshes the title selector if it is open.
 	TitleUnlockedRemote:FireClient(player, titleName)
+end
+
+-- TitleManager.Grant() - give a player a title for a story or exploration goal
+-- @player: the player
+-- @titleName: a key in TitleManager.Titles
+--
+-- Does nothing if the player already has it.
+--
+-- Return: nothing.
+function TitleManager.Grant(player, titleName)
+	grantTitle(player, titleName)
 end
 
 -- TitleManager.CheckKills() - grant the kill titles a player has earned

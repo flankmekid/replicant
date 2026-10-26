@@ -956,9 +956,8 @@ end)
 local itemPrices = {
 	-- Free with the Hoss armor, which BuyArmor charges for.
 	["Prayer Beads"] = 0,
-	["Abyssal Helmet"] = 500,
-	-- Black Trench Coat, Lantern, and Void Spire have no vendor. They are granted
-	-- elsewhere.
+	-- Black Trench Coat, Lantern, Void Spire, and Abyssal Helmet have no vendor. They
+	-- are quest rewards; the helmet ends the Void storyline.
 }
 
 buyItemEvent.OnServerEvent:Connect(function(player, itemName, price)

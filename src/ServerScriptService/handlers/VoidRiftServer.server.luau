@@ -31,6 +31,7 @@ local IchorDrops = require(ServerScriptService.modules.IchorDrops)
 local SpeedService = require(ServerScriptService.modules.SpeedService)
 local Config = require(ServerScriptService.modules.VoidRiftConfig)
 local VoidVisuals = require(ServerScriptService.modules.VoidVisuals)
+local QuestManager = require(ServerScriptService.modules.QuestServer)
 local ZoneConfig = require(ReplicatedStorage.modules.ZoneConfig)
 local SpireConfig = require(ReplicatedStorage.SpireSystem.SpireConfig)
 
@@ -69,6 +70,13 @@ local cache = {
 }
 
 -- Every rift banner sits on the black ink of the Void.
+-- Tells the quest system that these players cleared a rift.
+local function signalRiftCleared(players: { Player })
+	for _, player in ipairs(players) do
+		QuestManager.Signal(player, "RiftCleared")
+	end
+end
+
 local function announce(title: string, body: string?, recipients: { Player }?)
 	WorldEvents.Announce(title, body, Config.Color, recipients, "Void")
 end
@@ -397,6 +405,7 @@ local function sealCache(player: Player, spire)
 	DataManager.AddLiturgy(player, Config.SealLiturgy)
 	removeCache()
 	announce(`{player.DisplayName} Sealed the Rift`, `At the {spire.Name}.`)
+	signalRiftCleared({ player })
 end
 
 local function createSealPrompts()
@@ -534,6 +543,18 @@ local function runRift(forcedSite: BasePart?)
 		if root then
 			wardenFell = root.Position
 		end
+		-- Everyone who fought the Warden has cleared the rift, for the Void storyline.
+		local fighters = {}
+		for _, player in ipairs(Players:GetPlayers()) do
+			local playerRoot = rootOf(player)
+			if
+				playerRoot
+				and (playerRoot.Position - wardenFell).Magnitude <= Config.EngageRadius
+			then
+				table.insert(fighters, player)
+			end
+		end
+		signalRiftCleared(fighters)
 	end)
 	announce("The Rift Warden Emerges", `At {rift.zoneTitle}.`)
 

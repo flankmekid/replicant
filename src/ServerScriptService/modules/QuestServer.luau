@@ -11,6 +11,7 @@ local QuestConfig = require(ReplicatedStorage.QuestSystem.QuestConfig)
 local QuestUpdateRemote = ReplicatedStorage.QuestSystem:WaitForChild("QuestUpdate")
 local DataManager = require(ServerScriptService.modules.dataManager)
 local SkillConfig = require(ReplicatedStorage.modules.SkillConfig)
+local IchorDrops = require(ServerScriptService.modules.IchorDrops)
 
 local QuestManager = {}
 
@@ -168,17 +169,29 @@ function QuestManager.CompleteQuest(player, questId)
 	if questDef.LiturgyReward and questDef.LiturgyReward > 0 then
 		DataManager.AddLiturgy(player, questDef.LiturgyReward)
 	end
+	if questDef.ShardReward and questDef.ShardReward > 0 then
+		IchorDrops.Give(player, questDef.ShardReward, nil)
+	end
 
 	QuestUpdateRemote:FireClient(player, "Complete", { Id = questId })
 	sendTracked(player)
 	QuestUpdateRemote:FireClient(player, "ListUpdate", buildActiveList(player))
 
-	if questDef.RewardItem then
+	local rewardItems = questDef.RewardItems or { questDef.RewardItem }
+	if #rewardItems > 0 then
 		local irm = _G.ItemRewardManager
 		if irm then
-			irm.GiveReward(player, questDef.RewardItem)
+			for _, item in ipairs(rewardItems) do
+				irm.GiveReward(player, item)
+			end
 		else
 			warn(`[QuestServer] ItemRewardManager is missing, so {player.Name} got no reward.`)
+		end
+	end
+	if questDef.TitleReward then
+		local titleManager = _G.TitleManager
+		if titleManager then
+			titleManager.Grant(player, questDef.TitleReward)
 		end
 	end
 
@@ -194,6 +207,40 @@ function QuestManager.CompleteQuest(player, questId)
 			QuestManager.AssignQuest(player, questDef.NextQuest)
 		end
 	end
+end
+
+-- QuestManager.Signal() - report a world event that may advance a quest step
+-- @player: the player it happened to
+-- @event: the event name, such as "RiftCleared", "MerchantTalk", or "Lore:<id>"
+--
+-- A quest lists in StepEvents which event finishes each step, keyed by the progress at
+-- that step. Every active quest of the player that waits on this event at its current
+-- step advances by one.
+--
+-- Return: true if any quest advanced.
+function QuestManager.Signal(player, event)
+	local advanced = {}
+	for _, entry in ipairs(DataManager.GetAllActiveQuests(player)) do
+		local def = QuestConfig.Quests[entry.Id]
+		if def and def.StepEvents and def.StepEvents[entry.Progress] == event then
+			table.insert(advanced, entry.Id)
+		end
+	end
+	-- Advance after the scan: a completed quest leaves the list being read.
+	for _, questId in ipairs(advanced) do
+		QuestManager.IncrementProgress(player, questId, 1)
+	end
+	return #advanced > 0
+end
+
+-- QuestManager.GetStep() - get the progress of an active quest
+-- @player: the player
+-- @questId: the quest ID
+--
+-- Return: the progress, or nil if the quest is not active.
+function QuestManager.GetStep(player, questId)
+	local entry = DataManager.GetActiveQuestEntry(player, questId)
+	return entry and entry.Progress
 end
 
 -- Finds the Workspace instance at a Giver or TurnIn path and returns its position.
