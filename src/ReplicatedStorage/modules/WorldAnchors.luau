@@ -6,6 +6,10 @@
 -- arenas (Story). A script asks for an anchor by group and name, and uses its own
 -- default when the part is missing. The parts are see-through in Studio, and the
 -- server hides them when the game runs (WorldAnchors.HideAll).
+--
+-- A Lore anchor's front face (its LookVector, marked by a gold arrow and a FRONT label
+-- in Studio) is the side the reader stands on. Anchors tagged "position only" ignore
+-- their rotation.
 
 local Workspace = game:GetService("Workspace")
 
@@ -58,12 +62,15 @@ function WorldAnchors.HideAll()
 	if not root then
 		return
 	end
-	for _, part in ipairs(root:GetDescendants()) do
-		if part:IsA("BasePart") then
-			part.Transparency = 1
-			part.CanCollide = false
-			part.CanQuery = false
-			part.CanTouch = false
+	for _, instance in ipairs(root:GetDescendants()) do
+		if instance:IsA("BasePart") then
+			instance.Transparency = 1
+			instance.CanCollide = false
+			instance.CanQuery = false
+			instance.CanTouch = false
+		elseif instance:IsA("LayerCollector") then
+			-- The name tags and FRONT labels are for Studio.
+			instance.Enabled = false
 		end
 	end
 end

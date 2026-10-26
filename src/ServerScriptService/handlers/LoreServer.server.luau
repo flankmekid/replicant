@@ -131,7 +131,9 @@ local function buildJournal(model: Model, base: CFrame): BasePart
 	local desk = makePart(model, {
 		Name = "Desk",
 		Size = Vector3.new(2.4, 0.25, 1.8),
-		CFrame = base * CFrame.new(0, 3.35, 0) * CFrame.Angles(math.rad(20), 0, 0),
+		-- Tilted down toward the front (-Z), where the reader stands, like the tablet's
+		-- inscription. The front is the anchor part's front face.
+		CFrame = base * CFrame.new(0, 3.35, 0) * CFrame.Angles(math.rad(-20), 0, 0),
 		Color = wood,
 		Material = Enum.Material.Wood,
 		CanCollide = true,
@@ -157,7 +159,7 @@ local function buildJournal(model: Model, base: CFrame): BasePart
 	local candle = makePart(model, {
 		Name = "Candle",
 		Size = Vector3.new(0.2, 0.4, 0.2),
-		CFrame = desk.CFrame * CFrame.new(1.05, 0.4, 0.65),
+		CFrame = desk.CFrame * CFrame.new(1.05, 0.4, -0.65),
 		Color = Color3.fromRGB(255, 205, 130),
 		Material = Enum.Material.Neon,
 		CastShadow = false,
