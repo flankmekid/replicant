@@ -1209,6 +1209,8 @@ local skipReel = false
 -- The auto-roll target: a minimum rarity rank (2 to 5), or one race.
 local targetRank = 4
 local targetRace = nil
+-- The races the player has rolled. Any other race shows as "? ? ?", even as the target.
+local seenRaces = {}
 
 local function meetsTarget(raceName)
 	if targetRace then
@@ -1219,7 +1221,8 @@ end
 
 local function refreshTarget()
 	if targetRace then
-		targetText.Text = string.upper(targetRace)
+		local known = seenRaces[targetRace] == true
+		targetText.Text = if known then string.upper(targetRace) else "? ? ?"
 		targetText.TextColor3 = rarityOf(targetRace).Color
 	else
 		local rarity = RaceConfig.Rarities[targetRank]
@@ -1235,6 +1238,7 @@ end
 local function refreshIndex()
 	local seenText = player:GetAttribute("RacesSeen") or ""
 	local seen = {}
+	seenRaces = seen
 	for name in string.gmatch(seenText, "[^,]+") do
 		seen[name] = true
 	end
@@ -1252,6 +1256,8 @@ local function refreshIndex()
 		row.Row.BackgroundTransparency = if raceName == currentRace then 0.55 else 1
 	end
 	foundLabel.Text = string.format("%d of %d found", found, #raceOrder)
+	-- A target race that was just rolled can now show its name.
+	refreshTarget()
 end
 
 local function refreshCounters()
