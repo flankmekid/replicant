@@ -30,6 +30,7 @@ local DataManager = require(ServerScriptService.modules.dataManager)
 local IchorDrops = require(ServerScriptService.modules.IchorDrops)
 local SpeedService = require(ServerScriptService.modules.SpeedService)
 local Config = require(ServerScriptService.modules.VoidRiftConfig)
+local VoidVisuals = require(ServerScriptService.modules.VoidVisuals)
 local ZoneConfig = require(ReplicatedStorage.modules.ZoneConfig)
 local SpireConfig = require(ReplicatedStorage.SpireSystem.SpireConfig)
 
@@ -131,62 +132,21 @@ local function topDamageDealer(mob): Player?
 	return best
 end
 
-local function makeVoidPart(name: string, size: Vector3, shape: Enum.PartType): Part
-	local part = Instance.new("Part")
-	part.Name = name
-	part.Shape = shape
-	part.Size = size
-	part.Material = Enum.Material.Neon
-	part.Color = Config.Color
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanTouch = false
-	part.CastShadow = false
-	return part
-end
-
 local function buildRiftFx(ground: Vector3): Folder
-	local folder = Instance.new("Folder")
-	folder.Name = "VoidRift"
-
 	local template = ServerStorage:FindFirstChild("RiftAssets")
 	template = template and template:FindFirstChild("Rift")
+	local folder
 	if template and template:IsA("Model") then
+		folder = Instance.new("Folder")
+		folder.Name = "VoidRift"
 		local model = template:Clone()
 		model:PivotTo(CFrame.new(ground))
 		model.Parent = folder
 	else
-		local core = makeVoidPart("Core", Vector3.new(16, 16, 16), Enum.PartType.Ball)
-		core.CanQuery = false
-		core.CFrame = CFrame.new(ground + Vector3.new(0, 10, 0))
-		core.Parent = folder
-		local light = Instance.new("PointLight")
-		light.Color = Config.Color
-		light.Range = 60
-		light.Brightness = 3
-		light.Parent = core
+		folder = VoidVisuals.BuildRift(ground)
 	end
-
-	-- The beam marks the rift from far away.
-	local beam = makeVoidPart("Beam", Vector3.new(1200, 8, 8), Enum.PartType.Cylinder)
-	beam.CanQuery = false
-	beam.Transparency = 0.35
-	beam.CFrame = CFrame.new(ground + Vector3.new(0, 600, 0)) * CFrame.Angles(0, 0, math.rad(90))
-	beam.Parent = folder
-
 	folder.Parent = Workspace
 	return folder
-end
-
-local function addVoidHighlight(model: Instance)
-	local highlight = Instance.new("Highlight")
-	-- Walls hide it, so the glow does not give a position away across the map.
-	highlight.DepthMode = Enum.HighlightDepthMode.Occluded
-	highlight.Name = "Voidtouched"
-	highlight.FillColor = Config.Color
-	highlight.FillTransparency = 0.75
-	highlight.OutlineColor = Config.Color
-	highlight.Parent = model
 end
 
 local function spawnVoidtouched(rift: Rift, mobName: string, isBoss: boolean)
@@ -213,7 +173,7 @@ local function spawnVoidtouched(rift: Rift, mobName: string, isBoss: boolean)
 	humanoid.MaxHealth *= mult
 	humanoid.Health = humanoid.MaxHealth
 	mob.Model:SetAttribute("Voidtouched", true)
-	addVoidHighlight(mob.Model)
+	VoidVisuals.Highlight(mob.Model, "Voidtouched", 0.6)
 
 	if not isBoss then
 		humanoid.Died:Once(function()
@@ -312,11 +272,8 @@ local function setBearer(player: Player)
 	cache.lastPosition = root.Position
 	character:SetAttribute("RiftBearer", true)
 
-	local carried = makeVoidPart("RiftCache", Vector3.new(1.6, 1.6, 1.6), Enum.PartType.Block)
-	carried.Anchored = false
-	carried.Massless = true
-	carried.CanQuery = false
-	carried.CFrame = torso.CFrame * CFrame.new(0, 0.4, 1.1) * CFrame.Angles(0, math.rad(45), 0)
+	local carried = VoidVisuals.MakeShard(1.8, false)
+	carried.CFrame = torso.CFrame * CFrame.new(0, 0.3, 1.1) * CFrame.Angles(0, 0, math.rad(20))
 	local weld = Instance.new("WeldConstraint")
 	weld.Part0 = torso
 	weld.Part1 = carried
@@ -324,14 +281,7 @@ local function setBearer(player: Player)
 	carried.Parent = character
 	cache.carried = carried
 
-	local highlight = Instance.new("Highlight")
-	-- Walls hide it, so the glow does not give a position away across the map.
-	highlight.DepthMode = Enum.HighlightDepthMode.Occluded
-	highlight.Name = "RiftBearerHighlight"
-	highlight.FillColor = Config.Color
-	highlight.FillTransparency = 0.8
-	highlight.OutlineColor = Config.Color
-	highlight.Parent = character
+	VoidVisuals.Highlight(character, "RiftBearerHighlight", 0.85)
 
 	SpeedService.Push(
 		character,
@@ -390,15 +340,9 @@ local function takeCache(player: Player)
 end
 
 spawnCacheAt = function(position: Vector3)
-	local part = makeVoidPart("RiftCache", Vector3.new(3, 3, 3), Enum.PartType.Block)
-	part.CFrame = CFrame.new(position + Vector3.new(0, 2.5, 0))
-		* CFrame.Angles(math.rad(45), 0, math.rad(45))
-
-	local light = Instance.new("PointLight")
-	light.Color = Config.Color
-	light.Range = 24
-	light.Brightness = 2
-	light.Parent = part
+	local part = VoidVisuals.MakeShard(3.2, true)
+	part.CFrame = CFrame.new(position + Vector3.new(0, 3, 0)) * CFrame.Angles(0, 0, math.rad(12))
+	VoidVisuals.MakeFloating(part)
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.ActionText = "Claim"
@@ -505,7 +449,9 @@ end
 local function endRift(rift: Rift, title: string?, body: string?)
 	clearMobs(rift)
 	removeCache()
-	rift.fx:Destroy()
+	if rift.fx.Parent then
+		VoidVisuals.Shatter(rift.fx)
+	end
 	WorldEvents.RemoveMarker(riftMarkerId)
 	if title then
 		WorldEvents.Announce(title, body, Config.Color)
@@ -606,7 +552,8 @@ local function runRift(forcedSite: BasePart?)
 		return
 	end
 
-	rift.fx:ClearAllChildren()
+	-- The spire breaks when its Warden falls. Shatter clears the folder away.
+	VoidVisuals.Shatter(rift.fx)
 	WorldEvents.RemoveMarker(riftMarkerId)
 	spawnCacheAt(groundAt(wardenFell, { warden.Model }))
 	WorldEvents.Announce(

@@ -64,6 +64,6 @@ VoidRiftConfig.SealHold = 4
 VoidRiftConfig.SealIchor = { 25, 35 }
 VoidRiftConfig.SealLiturgy = 1500
 
-VoidRiftConfig.Color = Color3.fromRGB(170, 110, 235)
+VoidRiftConfig.Color = Color3.fromRGB(138, 86, 214)
 
 return VoidRiftConfig

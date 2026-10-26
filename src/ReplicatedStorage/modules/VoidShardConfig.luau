@@ -12,9 +12,9 @@
 local VoidShardConfig = {}
 
 VoidShardConfig.DisplayName = "Void Shards"
-VoidShardConfig.Color = Color3.fromRGB(170, 110, 235)
+VoidShardConfig.Color = Color3.fromRGB(138, 86, 214)
 -- The dark core of the shard icon.
-VoidShardConfig.CoreColor = Color3.fromRGB(36, 18, 52)
+VoidShardConfig.CoreColor = Color3.fromRGB(18, 12, 24)
 
 export type Item = {
 	Id: string,

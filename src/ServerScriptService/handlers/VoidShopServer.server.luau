@@ -6,8 +6,8 @@
 -- price, and the item for every buy, because the client can send anything.
 --
 -- The consumables are stackable tools in ServerStorage.Equipment, made here at start
--- if the place has none. An optional model at ServerStorage.RiftAssets.VoidMerchant
--- replaces the plain hooded merchant.
+-- if the place has none. The merchant is the model at ServerStorage.RiftAssets, named
+-- "Void Merchant", or a plain hooded figure when the place has none.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -21,6 +21,7 @@ local InventoryManager = require(ServerScriptService.modules.inventoryManager)
 local WorldEvents = require(ServerScriptService.modules.WorldEvents)
 local VoidShardConfig = require(ReplicatedStorage.modules.VoidShardConfig)
 local SkillConfig = require(ReplicatedStorage.modules.SkillConfig)
+local VoidVisuals = require(ServerScriptService.modules.VoidVisuals)
 
 local shopFolder = ReplicatedStorage:WaitForChild("VoidShop")
 local shopRemote = shopFolder:WaitForChild("Shop") :: RemoteFunction
@@ -353,13 +354,7 @@ local function buildPlaceholderMerchant(): Model
 	description.RightLegColor = dark
 	local model = Players:CreateHumanoidModelFromDescription(description, Enum.HumanoidRigType.R6)
 
-	local highlight = Instance.new("Highlight")
-	-- Walls hide it, so the glow does not give a position away across the map.
-	highlight.DepthMode = Enum.HighlightDepthMode.Occluded
-	highlight.FillColor = color
-	highlight.FillTransparency = 0.85
-	highlight.OutlineColor = color
-	highlight.Parent = model
+	VoidVisuals.Highlight(model, "VoidOutline", 0.85)
 	return model
 end
 
@@ -374,7 +369,7 @@ local function spawnMerchant()
 	end
 
 	local assets = ServerStorage:FindFirstChild("RiftAssets")
-	local template = assets and assets:FindFirstChild("VoidMerchant")
+	local template = assets and assets:FindFirstChild("Void Merchant")
 	local model = if template and template:IsA("Model")
 		then template:Clone()
 		else buildPlaceholderMerchant()
