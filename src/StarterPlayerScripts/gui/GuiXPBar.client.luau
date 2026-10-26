@@ -36,6 +36,7 @@ local ABBREVIATIONS = {
 	Fists = "FIS",
 }
 
+local Settings = require(game:GetService("ReplicatedStorage").modules:WaitForChild("Settings"))
 local GUI = PlayerGui:WaitForChild("WeaponXPBar")
 local Container = GUI:WaitForChild("Container")
 local BarTrack = Container:WaitForChild("BarTrack")
@@ -91,14 +92,25 @@ local function updateDisplay(category, weaponFolder, animate)
 	end
 end
 
+-- Whether a weapon gives the bar something to show, apart from the Options menu, which
+-- can hide it.
+local barWanted = false
+local function setBarShown(wanted)
+	barWanted = wanted
+	Container.Visible = wanted and Settings.HudVisible("XPBar")
+end
+Settings.OnHudChanged("XPBar", function()
+	setBarShown(barWanted)
+end)
+
 local function watchWeapon(category, weaponFolder)
 	clearConnections()
 	if not weaponFolder then
-		Container.Visible = false
+		setBarShown(false)
 		return
 	end
 
-	Container.Visible = true
+	setBarShown(true)
 	updateDisplay(category, weaponFolder, false)
 
 	local curXP = weaponFolder:FindFirstChild("CurrentXP")
@@ -151,7 +163,7 @@ local function refresh()
 	local category = resolveWeapon()
 	if not category then
 		clearConnections()
-		Container.Visible = false
+		setBarShown(false)
 		return
 	end
 

@@ -21,6 +21,7 @@ local QuestActionRemote = ReplicatedStorage.QuestSystem:WaitForChild("QuestActio
 local QuestStateRequest = ReplicatedStorage.QuestSystem:WaitForChild("QuestStateRequest")
 local QuestConfig = require(ReplicatedStorage.QuestSystem.QuestConfig)
 local SkillConfig = require(ReplicatedStorage.modules.SkillConfig)
+local Settings = require(ReplicatedStorage.modules:WaitForChild("Settings"))
 
 local Player = Players.LocalPlayer
 local PlayerGui = Player:WaitForChild("PlayerGui")
@@ -212,6 +213,19 @@ local function updateTracker()
 	if not trackedId or not activeQuests[trackedId] then
 		TrackerFrame.Visible = false
 		destroyMarker()
+		return
+	end
+
+	-- The Options menu can hide the tracker; the marker in the world stays.
+	if not Settings.HudVisible("Tracker") then
+		TrackerFrame.Visible = false
+		local def = activeQuests[trackedId].Data
+		local target = targetFor(def, activeQuests[trackedId].Progress)
+		if target then
+			createMarker(target, def.Type)
+		else
+			destroyMarker()
+		end
 		return
 	end
 
@@ -937,6 +951,9 @@ QuestUpdateRemote.OnClientEvent:Connect(function(action, payload)
 end)
 
 JournalFrame:GetAttributeChangedSignal("Tab"):Connect(refreshDetailVisible)
+Settings.OnHudChanged("Tracker", function()
+	updateTracker()
+end)
 
 TrackerFrame.Visible = false
 JournalFrame.Visible = false

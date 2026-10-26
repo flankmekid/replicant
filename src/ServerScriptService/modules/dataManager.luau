@@ -124,6 +124,8 @@ local ProfileTemplate = {
 	UnlockedTitles = {},
 	-- The lore entries the player has read, for the Journal's Lore tab.
 	LoreFound = {},
+	-- The Options menu settings, keyed by SettingsConfig key. Missing keys use defaults.
+	Settings = {},
 	CurrentTitle = "",
 	PlayerKills = 0,
 	PlayerDeaths = 0,
@@ -221,6 +223,10 @@ function module.CreateSessionStats(player, profile)
 	end
 	player:SetAttribute("RacesSeen", table.concat(data.RacesSeen, ","))
 	player:SetAttribute("LoreFound", table.concat(data.LoreFound, ","))
+	-- The client reads settings from these mirrors; see the Settings module.
+	for key, value in pairs(data.Settings) do
+		player:SetAttribute("Setting_" .. key, value)
+	end
 
 	local raceVal = Instance.new("StringValue")
 	raceVal.Name = "Race"
@@ -2142,6 +2148,21 @@ function module.MarkLoreFound(player, loreId)
 	table.insert(p.Data.LoreFound, loreId)
 	player:SetAttribute("LoreFound", table.concat(p.Data.LoreFound, ","))
 	return true
+end
+
+-- dataManager.SetSetting() - save one Options menu setting
+-- @player: the player
+-- @key: the setting key, already checked against SettingsConfig
+-- @value: the checked value
+--
+-- Return: nothing.
+function module.SetSetting(player, key, value)
+	local p = Profiles[player]
+	if not p then
+		return
+	end
+	p.Data.Settings[key] = value
+	player:SetAttribute("Setting_" .. key, value)
 end
 
 -- dataManager.GetLoreFound() - get the lore entries a player has read

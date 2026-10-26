@@ -22,6 +22,7 @@ local Workspace = game:GetService("Workspace")
 
 local MapConfig = require(ReplicatedStorage.modules.MapConfig)
 local MapTransform = require(ReplicatedStorage.modules.MapTransform)
+local Settings = require(ReplicatedStorage.modules:WaitForChild("Settings"))
 local ZoneConfig = require(ReplicatedStorage.modules.ZoneConfig)
 local SpireConfig = require(ReplicatedStorage.SpireSystem.SpireConfig)
 
@@ -756,7 +757,8 @@ local function isHudShown(): boolean
 end
 
 local function refreshVisible()
-	local shown = isHudShown()
+	-- The Options menu can hide the docked map; M still opens it large.
+	local shown = isHudShown() and (expanded or Settings.HudVisible("Minimap"))
 	if shown and not frame.Visible then
 		applyZoom()
 	end
@@ -839,7 +841,10 @@ end
 local function toggleExpanded()
 	expanded = not expanded
 	placeFrame()
+	refreshVisible()
 end
+
+Settings.OnHudChanged("Minimap", refreshVisible)
 
 task.spawn(loadRelief)
 buildZones()

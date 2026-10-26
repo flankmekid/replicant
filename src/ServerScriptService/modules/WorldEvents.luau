@@ -96,7 +96,8 @@ end
 -- @body: the small line under it, or nil
 -- @accent: the color of the title and the rule, or nil for the default gold
 -- @recipients: the players to show it to, or nil for everyone
--- @style: "Void" for a banner on a black ink smear, or nil for the plain banner
+-- @style: "Void" for a banner on a black ink smear, "Period" for a night or dawn
+-- banner (plain, and hideable in the Options menu), or nil for the plain banner
 --
 -- Return: nothing.
 function WorldEvents.Announce(

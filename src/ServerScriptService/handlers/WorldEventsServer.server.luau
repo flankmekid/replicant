@@ -25,6 +25,7 @@ local announcements = {
 WorldEvents.OnPeriodChanged(function(newPeriod)
 	local text = announcements[newPeriod]
 	if text then
-		WorldEvents.Announce(text.Title, text.Body, text.Accent)
+		-- The "Period" style lets a player hide these in the Options menu.
+		WorldEvents.Announce(text.Title, text.Body, text.Accent, nil, "Period")
 	end
 end)

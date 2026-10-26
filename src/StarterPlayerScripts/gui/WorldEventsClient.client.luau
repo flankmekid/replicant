@@ -9,6 +9,8 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
+local Settings = require(ReplicatedStorage.modules:WaitForChild("Settings"))
+
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
@@ -149,6 +151,9 @@ end
 
 announceRemote.OnClientEvent:Connect(function(payload)
 	if type(payload) ~= "table" then
+		return
+	end
+	if payload.Style == "Period" and not Settings.HudVisible("PeriodBanners") then
 		return
 	end
 	table.insert(queue, payload)

@@ -14,6 +14,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local VoidShardConfig = require(ReplicatedStorage.modules.VoidShardConfig)
+local Settings = require(ReplicatedStorage.modules:WaitForChild("Settings"))
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -242,10 +243,13 @@ end)
 -- The counter sits with the Liturgy HUD, which the main menu hides.
 task.spawn(function()
 	local liturgyDisplay = playerGui:WaitForChild("LiturgyDisplay") :: ScreenGui
-	frame.Visible = liturgyDisplay.Enabled
-	liturgyDisplay:GetPropertyChangedSignal("Enabled"):Connect(function()
-		frame.Visible = liturgyDisplay.Enabled
-	end)
+	-- The Options menu can hide the counters too.
+	local function refresh()
+		frame.Visible = liturgyDisplay.Enabled and Settings.HudVisible("Currency")
+	end
+	refresh()
+	liturgyDisplay:GetPropertyChangedSignal("Enabled"):Connect(refresh)
+	Settings.OnHudChanged("Currency", refresh)
 end)
 
 task.spawn(function()
