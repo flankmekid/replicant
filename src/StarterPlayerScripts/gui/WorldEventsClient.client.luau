@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: MIT
 --
 -- Shows the world event banners that WorldEvents.Announce sends, one at a time, and the
--- Void Ichor counter with a popup for each gain. It also hides the spires' seal prompts
--- from everyone but the Rift Bearer.
+-- Void Ichor counter with a popup for each gain. It also swaps the spires' rest prompt
+-- for the seal prompt while the local player bears the Rift Cache.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -223,10 +223,13 @@ task.spawn(function()
 	end)
 end)
 
--- The server enables the seal prompts while anyone bears the cache. Only the Bearer
--- should see them, so this client turns them off again for everyone else. A change made
--- here stays on this client.
+-- While the local player bears the Rift Cache, each spire shows the seal prompt in place
+-- of its own rest prompt, on the same key. Everyone else sees only the rest prompt. The
+-- server enables the seal prompts while anyone bears the cache, so this client sets them
+-- again whenever that changes. A change made here stays on this client, and the server
+-- ignores a seal from anyone but the Bearer.
 local sealPromptTag = "RiftSealPrompt"
+local restPromptName = "AttunePrompt"
 
 local function isLocalBearer(): boolean
 	local character = player.Character
@@ -234,8 +237,22 @@ local function isLocalBearer(): boolean
 end
 
 local function applySealPrompt(prompt: Instance)
-	if prompt:IsA("ProximityPrompt") and prompt.Enabled and not isLocalBearer() then
-		prompt.Enabled = false
+	if not prompt:IsA("ProximityPrompt") then
+		return
+	end
+	local bearer = isLocalBearer()
+	if prompt.Enabled ~= bearer then
+		prompt.Enabled = bearer
+	end
+	local restPrompt = prompt.Parent and prompt.Parent:FindFirstChild(restPromptName)
+	if restPrompt and restPrompt:IsA("ProximityPrompt") then
+		restPrompt.Enabled = not bearer
+	end
+end
+
+local function applyAllSealPrompts()
+	for _, prompt in ipairs(CollectionService:GetTagged(sealPromptTag)) do
+		applySealPrompt(prompt)
 	end
 end
 
@@ -250,3 +267,13 @@ for _, prompt in ipairs(CollectionService:GetTagged(sealPromptTag)) do
 	watchSealPrompt(prompt)
 end
 CollectionService:GetInstanceAddedSignal(sealPromptTag):Connect(watchSealPrompt)
+
+local function watchCharacter(character: Model)
+	character:GetAttributeChangedSignal("RiftBearer"):Connect(applyAllSealPrompts)
+	applyAllSealPrompts()
+end
+
+if player.Character then
+	watchCharacter(player.Character)
+end
+player.CharacterAdded:Connect(watchCharacter)

@@ -199,8 +199,10 @@ local function spawnVoidtouched(rift: Rift, mobName: string, isBoss: boolean)
 		warn(`[VoidRiftServer] Could not spawn {mobName} for the rift.`)
 		return nil
 	end
-	-- A rift mob never comes back.
+	-- A rift mob never comes back, and drops no Liturgy: a cleared wave would leave a
+	-- heap of pickups. The Ichor is the reward.
 	mob.Respawn = nil
+	mob.Model:SetAttribute("LiturgyWorth", 0)
 
 	local humanoid = mob.Model:FindFirstChildOfClass("Humanoid")
 	local mult = if isBoss then Config.WardenHealthMult else Config.MobHealthMult
@@ -392,7 +394,7 @@ spawnCacheAt = function(position: Vector3)
 	light.Parent = part
 
 	local prompt = Instance.new("ProximityPrompt")
-	prompt.ActionText = "Take"
+	prompt.ActionText = "Claim"
 	prompt.ObjectText = "Rift Cache"
 	prompt.HoldDuration = Config.TakeHold
 	prompt.MaxActivationDistance = 10
@@ -462,11 +464,12 @@ local function createSealPrompts()
 		end
 		local prompt = Instance.new("ProximityPrompt")
 		prompt.Name = "RiftSealPrompt"
-		prompt.ActionText = "Seal the Rift Cache"
+		prompt.ActionText = "Seal the Rift"
 		prompt.ObjectText = spire.Name
 		prompt.HoldDuration = Config.SealHold
-		-- E is the spire's own prompt.
-		prompt.KeyboardKeyCode = Enum.KeyCode.F
+		-- The same key as the spire's own prompt, which WorldEventsClient hides from the
+		-- Bearer.
+		prompt.KeyboardKeyCode = Enum.KeyCode.E
 		prompt.MaxActivationDistance = 16
 		prompt.RequiresLineOfSight = false
 		prompt.Enabled = false

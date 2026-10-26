@@ -1770,7 +1770,13 @@ local function refreshPromptLabels()
 		if part then
 			local prompt = part:FindFirstChild("AttunePrompt")
 			if prompt then
-				-- TODO: label the prompt by attunement. Nothing sets ActionText yet.
+				if resting then
+					prompt.ActionText = "Rise"
+				elseif attunedSpires[spire.Id] then
+					prompt.ActionText = "Rest"
+				else
+					prompt.ActionText = "Attune"
+				end
 			end
 		end
 	end
@@ -1826,13 +1832,16 @@ SpireUpdate.OnClientEvent:Connect(function(action, payload)
 			end
 		end
 		beginRestLocal(spireId)
+		refreshPromptLabels()
 	elseif action == "RestFailed" then
 		queueToast(tostring(payload) or "Cannot rest right now.")
 	elseif action == "RestEnded" then
 		endRestLocal()
+		refreshPromptLabels()
 	elseif action == "TeleportSuccess" then
 		-- Travel leaves the spire: the server ended the rest, so close the rest UI.
 		endRestLocal()
+		refreshPromptLabels()
 		local sound = Instance.new("Sound")
 		sound.Parent = workspace
 		sound.SoundId = "rbxassetid://133431816965147"
@@ -1847,7 +1856,10 @@ end)
 MapFrame.Visible = false
 AttunementToast.Visible = false
 
-task.spawn(setupSpirePrompts)
+task.spawn(function()
+	setupSpirePrompts()
+	refreshPromptLabels()
+end)
 
 -- On respawn, keep the new character, reload the rest animation, and end a stale rest.
 player.CharacterAdded:Connect(function(newChar)
@@ -1855,5 +1867,6 @@ player.CharacterAdded:Connect(function(newChar)
 	restTrack = nil
 	if resting then
 		endRestLocal()
+		refreshPromptLabels()
 	end
 end)
