@@ -401,7 +401,21 @@ local function spawnMerchant()
 		return
 	end
 	root.Anchored = true
-	model:PivotTo(spot.CFrame * CFrame.new(0, 3 + spot.Size.Y / 2, 0))
+	-- Stand the feet on the ground under the spot, whatever the model's proportions.
+	model:PivotTo(spot.CFrame)
+	local groundY = spot.Position.Y - spot.Size.Y / 2
+	local lowest = math.huge
+	for _, legName in ipairs({ "Left Leg", "Right Leg" }) do
+		local leg = model:FindFirstChild(legName)
+		if leg and leg:IsA("BasePart") then
+			lowest = math.min(lowest, leg.Position.Y - leg.Size.Y / 2)
+		end
+	end
+	if lowest == math.huge then
+		local boxCFrame, boxSize = model:GetBoundingBox()
+		lowest = boxCFrame.Position.Y - boxSize.Y / 2
+	end
+	model:PivotTo(model:GetPivot() + Vector3.new(0, groundY - lowest, 0))
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.ActionText = "Trade"
