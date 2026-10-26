@@ -562,6 +562,9 @@ function module.Whirlwind(player)
 	animationHandler.LoadAnim(character, "JudgementCut", "rbxassetid://129202616365258", nil, false)
 	playSound(character, ReplicatedStorage.assets.sounds.greatsword.woosh)
 
+	-- One list for the spin and the slam, so a target takes the skill's damage once.
+	local alreadyHit = {}
+
 	task.delay(0.5, function()
 		if not character or not root then
 			return
@@ -576,29 +579,45 @@ function module.Whirlwind(player)
 		task.delay(0.5, function()
 			applyDashEffect(character)
 		end)
+
+		-- Whirlwind moves and fights at once: the spin hits what it passes through on the
+		-- way, before the slam where it lands.
+		local spin =
+			hitboxClass.new({ SizeOrPart = 7, SpatialOption = "InRadius", DebounceTime = 1 })
+		spin:WeldTo(root, CFrame.new(0, 0, -2))
+		spin:Start()
+		spin.HitSomeone:Connect(function(hitCharsTable)
+			processHit(
+				player,
+				character,
+				hitCharsTable,
+				alreadyHit,
+				15,
+				"Greatsword",
+				15,
+				0.5,
+				0,
+				root
+			)
+		end)
+		task.delay(0.9, function()
+			spin:Destroy()
+		end)
 	end)
 
 	task.wait(1.6)
 	playSound(character, ReplicatedStorage.assets.sounds.greatsword.GroundImpact)
 
-	local function getEquippedTool()
-		local currentCharacter = player.Character
-		if not currentCharacter then
-			return nil
-		end
-		local tool = currentCharacter:FindFirstChildOfClass("Tool")
-		if tool and tool.Parent == currentCharacter then
-			return tool.Name
-		end
-		return nil
-	end
-
-	if getEquippedTool() then
-		local tool = character:FindFirstChild("Dragon Slayer")
-			or character:FindFirstChild("Greatsword")
+	-- The slam effect comes off the blade of whatever greatsword-family weapon is held.
+	-- Every one (Greatsword, Dragon Slayer, Deathbringer) has a Greatsword part with a Top
+	-- attachment point; a missing blade only skips the effect, never the hit.
+	local tool = character:FindFirstChildOfClass("Tool")
+	local blade = tool and tool:FindFirstChild("Greatsword")
+	local top = blade and blade:FindFirstChild("Top")
+	if blade and top then
 		local groundSlam = game.ReplicatedStorage.assets.FX.groundSlam.Attachment:Clone()
-		groundSlam.Parent = tool.Greatsword
-		groundSlam.Position = tool.Greatsword.Top.Position
+		groundSlam.Parent = blade
+		groundSlam.Position = top.Position
 		groundSlam.Orientation = Vector3.new(0, 0, 50)
 		for _, eff in pairs(groundSlam:GetChildren()) do
 			if eff:IsA("ParticleEmitter") then
@@ -611,8 +630,6 @@ function module.Whirlwind(player)
 	local Hitbox = hitboxClass.new(hitboxParams)
 	Hitbox:WeldTo(root, CFrame.new(0, 0, -4))
 	Hitbox:Start()
-
-	local alreadyHit = {}
 
 	Hitbox.HitSomeone:Connect(function(hitCharsTable)
 		processHit(player, character, hitCharsTable, alreadyHit, 15, "Greatsword", 15, 0.5, 0, root)

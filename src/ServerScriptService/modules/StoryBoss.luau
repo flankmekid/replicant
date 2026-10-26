@@ -7,6 +7,7 @@
 -- group gets the credit.
 
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
 local Workspace = game:GetService("Workspace")
 
@@ -147,6 +148,13 @@ function StoryBoss.Register(config: Config)
 			riseAllowedAt = os.clock() + riseDelay
 		end)
 	end
+
+	-- A story boss is in no MobServer slot, so its AI runs here, every frame it lives.
+	RunService.Heartbeat:Connect(function()
+		if boss and not boss.Dead then
+			BossAI.Update(boss)
+		end
+	end)
 
 	task.spawn(function()
 		while true do

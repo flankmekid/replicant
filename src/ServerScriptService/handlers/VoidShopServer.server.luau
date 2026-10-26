@@ -419,22 +419,16 @@ local function spawnMerchant()
 	model:PivotTo(model:GetPivot() + Vector3.new(0, groundY - lowest, 0))
 
 	local prompt = Instance.new("ProximityPrompt")
-	prompt.ActionText = "Trade"
+	prompt.ActionText = "Talk"
 	prompt.ObjectText = "Void Merchant"
 	prompt.MaxActivationDistance = 10
 	prompt.RequiresLineOfSight = false
 	prompt.Triggered:Connect(function(player)
-		-- The Void storyline sends the player here to ask about the shards. She answers
-		-- once, and the shop opens on the next visit.
-		if QuestManager.Signal(player, "MerchantTalk") then
-			tell(
-				player,
-				"The Void Merchant",
-				'"Walkers in grey bring them. I pay well and I ask nothing. Their Hierophant asked me when the moon would be full over the Azim. I told her."'
-			)
-			return
-		end
-		openShopRemote:FireClient(player, "Merchant")
+		-- The Void storyline sends the player here to ask about the shards. The step
+		-- advances here, on the server, and the client's dialogue
+		-- (VoidMerchantDialogue) shows her answer or her usual greeting.
+		local askedAboutShards = QuestManager.Signal(player, "MerchantTalk")
+		openShopRemote:FireClient(player, "MerchantTalk", askedAboutShards)
 	end)
 	prompt.Parent = root
 

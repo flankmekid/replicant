@@ -607,6 +607,27 @@ local function styleGlyph(dot: Frame, stroke: UIStroke, kind: string?, color: Co
 		dot.BackgroundColor3 = black
 		stroke.Color = color
 		stroke.Thickness = 2
+	elseif kind == "Quest" then
+		-- The tracked quest's target: a ring with an exclamation mark, like the quest
+		-- givers' icons. QuestClient adds it on this client only.
+		dot.Rotation = 0
+		dot.Size = UDim2.fromOffset(16, 16)
+		dot.BackgroundColor3 = black
+		stroke.Color = color
+		stroke.Thickness = 2
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(1, 0)
+		corner.Parent = dot
+		local mark = Instance.new("TextLabel")
+		mark.BackgroundTransparency = 1
+		mark.Size = UDim2.fromScale(1, 1)
+		mark.Font = Enum.Font.Fondamento
+		mark.TextSize = 14
+		mark.TextColor3 = color
+		mark.Text = "!"
+		mark.ZIndex = 4
+		mark.Parent = dot
+		table.insert(uprightLabels, dot)
 	end
 end
 

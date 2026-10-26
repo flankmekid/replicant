@@ -152,11 +152,40 @@ local function questDef(questId, sent)
 	return QuestConfig.Quests[questId] or sent
 end
 
+-- The tracked quest's target on the minimap and the world map. The map draws every
+-- marker in WorldEvents.Markers; this one is made on this client, so only this player
+-- sees it.
+local mapMarkers = ReplicatedStorage:WaitForChild("WorldEvents"):WaitForChild("Markers")
+local mapMarker: Configuration? = nil
+
+local function setMapMarker(position: Vector3?, title: string?, questType: string?)
+	if not position then
+		if mapMarker then
+			mapMarker:Destroy()
+			mapMarker = nil
+		end
+		return
+	end
+	if not mapMarker then
+		mapMarker = Instance.new("Configuration")
+		mapMarker.Name = "TrackedQuest"
+		mapMarker:SetAttribute("Kind", "Quest")
+		mapMarker:SetAttribute("Radius", 0)
+		mapMarker.Parent = mapMarkers
+	end
+	local marker = mapMarker :: Configuration
+	marker:SetAttribute("Title", title or "Quest")
+	marker:SetAttribute("X", position.X)
+	marker:SetAttribute("Z", position.Z)
+	marker:SetAttribute("Color", if questType == "Main" then colorMain else colorSide)
+end
+
 local function destroyMarker()
 	if activeMarker then
 		activeMarker:Destroy()
 		activeMarker = nil
 	end
+	setMapMarker(nil)
 end
 
 local function createMarker(partName, questType)
@@ -184,6 +213,12 @@ local function createMarker(partName, questType)
 	icon.Parent = bbGui
 
 	activeMarker = bbGui
+	local entry = trackedId and activeQuests[trackedId]
+	local position = if target:IsA("BasePart")
+		then target.Position
+		elseif target:IsA("Model") then target:GetPivot().Position
+		else nil
+	setMapMarker(position, entry and entry.Data.Title, questType)
 end
 
 -- The marker part for the quest's current step. StepTargets[progress] overrides

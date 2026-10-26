@@ -454,4 +454,24 @@ MobConfig.Mobs = {
 	},
 }
 
+-- Hierophant Caelis, the Void storyline's last boss (StoryBoss in VoidStoryServer). She
+-- fights like a Master Knight, harder and faster, in her own model
+-- (ServerStorage.Mobs.Caelis). She is no Fort Dusk knight, so she counts toward no
+-- Knight1 kill, and she drops no Liturgy: the quest pays.
+do
+	local caelis = table.clone(MobConfig.Mobs.MasterKnight)
+	caelis.Health = 900
+	caelis.WalkSpeed = 30
+	caelis.Damage = 15
+	caelis.HeavyDamage = 34
+	caelis.M1Damage = 18
+	caelis.LiturgyWorth = 0
+	caelis.QuestId = nil
+	caelis.IchorChance = 1
+	caelis.IchorAmount = { 10, 14 }
+	caelis.XPAmount = 80
+	caelis.NPCHideRange = 400
+	MobConfig.Mobs.Caelis = caelis
+end
+
 return MobConfig
