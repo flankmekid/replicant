@@ -3,6 +3,10 @@
 -- The quest UI on the client: the objective marker, the tracker, the journal, the class
 -- quest banner, the completion popup, and the availability icons over quest NPCs. It
 -- reacts to the QuestUpdate remote from the server.
+--
+-- It runs once per session (StarterPlayerScripts), not once per character: QuestGUI
+-- does not reset on spawn, so a copy per character left the old copy's quest buttons,
+-- marker, and NPC icons behind on every respawn.
 
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -63,6 +67,7 @@ local offscreenPos = UDim2.new(0.5, 0, 1.3, 0)
 local onscreenPos = UDim2.new(0.5, 0, 0.82, 0)
 
 local activeQuests = {}
+local reEvalAll
 local trackedId = nil
 local selectedId = nil
 local trackerMinimised = false
@@ -73,6 +78,25 @@ local bannerQueue = {}
 local bannerPlaying = false
 local completeQueue = {}
 local completePlaying = false
+
+-- Remove anything an older copy of this script left in the GUI.
+for _, child in ipairs(QuestListFrame:GetChildren()) do
+	if child:IsA("GuiButton") and QuestConfig.Quests[child.Name] then
+		child:Destroy()
+	end
+end
+for _, child in ipairs(PlayerGui:GetChildren()) do
+	if child.Name == "QuestMarker" and child:IsA("BillboardGui") then
+		child:Destroy()
+	end
+end
+
+-- The detail panel shows only on the Quests tab of the Journal, and only for a quest
+-- that is selected and still active. JournalTabs keeps the tab in the Tab attribute.
+local function refreshDetailVisible()
+	local onQuestsTab = (JournalFrame:GetAttribute("Tab") or "Quests") == "Quests"
+	QuestDetailFrame.Visible = onQuestsTab and selectedId ~= nil and activeQuests[selectedId] ~= nil
+end
 
 local function destroyMarker()
 	if activeMarker then
@@ -93,6 +117,9 @@ local function createMarker(partName, questType)
 	bbGui.Adornee = target
 	bbGui.Size = UDim2.new(0, 60, 0, 60)
 	bbGui.AlwaysOnTop = true
+	-- A GUI in PlayerGui resets on spawn by default, which would delete the marker on
+	-- every death while the quest is still tracked.
+	bbGui.ResetOnSpawn = false
 	bbGui.Parent = PlayerGui
 
 	local icon = Instance.new("ImageLabel")
@@ -175,7 +202,7 @@ local function selectQuestInJournal(questId)
 		btn.BackgroundColor3 = (id == questId) and colorTrackedBg or colorDefaultBg
 	end
 
-	QuestDetailFrame.Visible = true
+	refreshDetailVisible()
 end
 
 local function rebuildQuestList()
@@ -186,7 +213,8 @@ local function rebuildQuestList()
 	EmptyLabel.TextTransparency = hasQuests and 1 or 0
 
 	if not hasQuests then
-		QuestDetailFrame.Visible = false
+		selectedId = nil
+		refreshDetailVisible()
 		return
 	end
 
@@ -229,12 +257,12 @@ local function rebuildQuestList()
 		questButtons[questId] = btn
 	end
 
-	if selectedId and activeQuests[selectedId] then
-		selectQuestInJournal(selectedId)
-	else
-		QuestDetailFrame.Visible = false
-		selectedId = nil
+	-- Keep the selection. Without one, show the tracked quest, or the first one, so the
+	-- detail panel never sits empty next to a list of quests.
+	if not (selectedId and activeQuests[selectedId]) then
+		selectedId = if trackedId and activeQuests[trackedId] then trackedId else sortedIds[1]
 	end
+	selectQuestInJournal(selectedId)
 end
 
 local function setJournalOpen(open)
@@ -246,6 +274,7 @@ local function setJournalOpen(open)
 		local hasQuests = next(activeQuests) ~= nil
 		if not hasQuests then
 			EmptyLabel.Font = Enum.Font.Fondamento
+			EmptyLabel.TextSize = 22
 			EmptyLabel.TextColor3 = colorMain
 			EmptyLabel.TextTransparency = 1
 			EmptyLabel.Visible = true
@@ -299,7 +328,7 @@ end
 
 local function playCompleteUI(questName, liturgyReward)
 	CompleteName.Text = questName
-	CompleteReward.Text = "+" .. liturgyReward .. " Liturgy"
+	CompleteReward.Text = if liturgyReward > 0 then "+" .. liturgyReward .. " Liturgy" else ""
 
 	CompleteFrame.Position = offscreenPos
 	CompleteFrame.Visible = true
@@ -414,11 +443,22 @@ RunService.Heartbeat:Connect(function()
 	end
 end)
 
+-- The quest states the NPC icons use, refreshed in one request by reEvalAll.
+local questStates = {}
+local iconQuestIds =
+	{ "ArcQuest1", "Delivery1", "Delivery2", "Delivery3", "Samurai3", "Knight1", "SidurguErrand" }
+
 local function getQuestState(questId)
+	return questStates[questId] or { active = false, completed = false }
+end
+
+local function refreshQuestStates()
 	local ok, result = pcall(function()
-		return QuestStateRequest:InvokeServer(questId)
+		return QuestStateRequest:InvokeServer(iconQuestIds)
 	end)
-	return (ok and result) or { active = false, completed = false }
+	if ok and type(result) == "table" then
+		questStates = result
+	end
 end
 
 local function trainerHasSomething(weaponKey, skillWeaponKey)
@@ -439,8 +479,9 @@ local function trainerHasSomething(weaponKey, skillWeaponKey)
 		return false
 	end
 
-	for _, skillName in ipairs(SkillConfig.WeaponSkills[skillWeaponKey] or {}) do
-		if not unlockedSkills:FindFirstChild(skillName) then
+	for slot, skillName in ipairs(SkillConfig.WeaponSkills[skillWeaponKey] or {}) do
+		local required = SkillConfig.HybridSkillThresholds[slot] or 15
+		if levelObj.Value >= required and not unlockedSkills:FindFirstChild(skillName) then
 			return true
 		end
 	end
@@ -577,7 +618,8 @@ local npcDefs = {
 
 -- Re-evaluates availability for all registered icons and hides any that are
 -- no longer available. Heartbeat handles showing when back in range.
-local function reEvalAll()
+function reEvalAll()
+	refreshQuestStates()
 	for _, def in ipairs(npcDefs) do
 		local entry = npcIcons[def.key]
 		if not entry then
@@ -748,7 +790,7 @@ QuestUpdateRemote.OnClientEvent:Connect(function(action, payload)
 		end
 		if selectedId == payload.Id then
 			selectedId = nil
-			QuestDetailFrame.Visible = false
+			refreshDetailVisible()
 		end
 
 		updateTracker()
@@ -760,6 +802,24 @@ QuestUpdateRemote.OnClientEvent:Connect(function(action, payload)
 
 		-- Check again after a short wait, so a repeatable quest can become available again.
 		task.delay(0.5, reEvalAll)
+	elseif action == "Abandoned" then
+		if not payload or not payload.Id then
+			return
+		end
+		activeQuests[payload.Id] = nil
+		if trackedId == payload.Id then
+			trackedId = nil
+			destroyMarker()
+		end
+		if selectedId == payload.Id then
+			selectedId = nil
+		end
+		updateTracker()
+		if journalOpen then
+			rebuildQuestList()
+		end
+		refreshDetailVisible()
+		task.delay(0.5, reEvalAll)
 	elseif action == "ListUpdate" then
 		if not payload then
 			return
@@ -768,10 +828,15 @@ QuestUpdateRemote.OnClientEvent:Connect(function(action, payload)
 		for _, entry in ipairs(payload) do
 			activeQuests[entry.Id] = { Data = entry.Data, Progress = entry.Progress or 0 }
 		end
+		if selectedId and not activeQuests[selectedId] then
+			selectedId = nil
+		end
 		if journalOpen then
 			rebuildQuestList()
 		end
+		refreshDetailVisible()
 		updateTracker()
+		reEvalAll()
 	elseif action == "ClassQuestUnlocked" then
 		if not payload then
 			return
@@ -783,6 +848,8 @@ QuestUpdateRemote.OnClientEvent:Connect(function(action, payload)
 		end
 	end
 end)
+
+JournalFrame:GetAttributeChangedSignal("Tab"):Connect(refreshDetailVisible)
 
 TrackerFrame.Visible = false
 JournalFrame.Visible = false

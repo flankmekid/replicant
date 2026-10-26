@@ -7,8 +7,15 @@ local QuestConfig = {}
 
 -- QuestConfig.Quests holds every quest, keyed by quest ID. TargetPartName is the name
 -- of the Workspace part that the quest marker points at.
+--
+-- Giver and TurnIn are paths from Workspace to the NPC (or its dialogue prompt) that
+-- starts the quest and the one that ends it. The dialogue runs on the client, so the
+-- server starts or completes a quest for a client only when the player stands near
+-- that NPC. A quest without a TurnIn cannot be completed by the client at all: the
+-- server completes it (kills, pickups, attuning).
 QuestConfig.Quests = {
 	["ArcQuest1"] = {
+		Giver = { "DialoguePrompts", "ArcTutorial" },
 		Title = "Onto Thronvast.",
 		Description = "Attune to the spire in Eclipsaris Isle.",
 		Type = "Main",
@@ -19,6 +26,7 @@ QuestConfig.Quests = {
 		NextQuest = nil,
 	},
 	["Samurai3"] = {
+		Giver = { "Samurai3" },
 		Title = "Honor the Fallen",
 		Description = "Kill 5 Corrupted Samurai in the ruins of the town.",
 		Type = "Side",
@@ -29,6 +37,7 @@ QuestConfig.Quests = {
 		NextQuest = nil,
 	},
 	["Knight1"] = {
+		Giver = { "KnightQuest" },
 		Title = "The Fallen Garrison",
 		Description = "Eliminate 5 Corrupted Knights.",
 		Type = "Side",
@@ -39,6 +48,8 @@ QuestConfig.Quests = {
 		Repeatable = true,
 	},
 	["Delivery1"] = {
+		Giver = { "DialoguePrompts", "Aldric" },
+		TurnIn = { "DialoguePrompts", "DeliveryNPCs", "Nessa" },
 		Title = "Aldric's Run",
 		Description = "Deliver the package to Nessa at the Proving Grounds.",
 		Type = "Side",
@@ -49,6 +60,8 @@ QuestConfig.Quests = {
 		Repeatable = true,
 	},
 	["Delivery2"] = {
+		Giver = { "DialoguePrompts", "Aldric" },
+		TurnIn = { "DialoguePrompts", "DeliveryNPCs", "O-Ren" },
 		Title = "Aldric's Run",
 		Description = "Deliver the package to O-Ren in Ashenmere.",
 		Type = "Side",
@@ -59,6 +72,8 @@ QuestConfig.Quests = {
 		Repeatable = true,
 	},
 	["Delivery3"] = {
+		Giver = { "DialoguePrompts", "Aldric" },
+		TurnIn = { "DialoguePrompts", "DeliveryNPCs", "Wick" },
 		Title = "Aldric's Run",
 		Description = "Deliver the package to Wick at the Verdant Wound.",
 		Type = "Side",
@@ -70,6 +85,8 @@ QuestConfig.Quests = {
 	},
 
 	["SidurguErrand"] = {
+		Giver = { "DialoguePrompts", "Sidurgu" },
+		TurnIn = { "DialoguePrompts", "Sidurgu" },
 		Title = "Something Left Behind",
 		Description = "Retrieve the void fragment from the Chasm.",
 		Type = "Main",
@@ -88,6 +105,8 @@ QuestConfig.Quests = {
 	},
 
 	["Lantern"] = {
+		Giver = { "DialoguePrompts", "QuestPrompts", "LanternQuest" },
+		TurnIn = { "DialoguePrompts", "QuestPrompts", "LanternQuest" },
 		Title = "Find Yuna",
 		Description = "Look for the whereabouts of Yuna, Saru's dear friend.",
 		Type = "Side",

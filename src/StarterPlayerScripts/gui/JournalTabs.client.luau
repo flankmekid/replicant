@@ -69,7 +69,11 @@ local tabButtons: { [string]: TextButton } = {}
 local function showTab(name: string)
 	journalFrame:SetAttribute("Tab", name)
 	questList.Visible = name == "Quests"
-	questDetail.Visible = name == "Quests"
+	-- QuestClient shows the detail panel on the Quests tab, and only for a selected
+	-- quest; showing it here showed the empty template.
+	if name ~= "Quests" then
+		questDetail.Visible = false
+	end
 	for pageName, page in pairs(pages) do
 		page.Visible = pageName == name
 	end

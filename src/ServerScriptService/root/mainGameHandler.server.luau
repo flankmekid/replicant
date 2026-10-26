@@ -1062,6 +1062,13 @@ buySpellEvent.OnServerEvent:Connect(function(player, spellName, price)
 		end
 
 		DataManager.UnlockSpell(player, spellName)
+
+		-- Learning the skill is the trainer lesson of its class quest, so the reconciler
+		-- completes the open checkpoint here, on the server. See docs/systems-design.md.
+		local qm = _G.QuestManager
+		if qm then
+			qm.ReconcileClassQuests(player, family)
+		end
 	end
 end)
 
