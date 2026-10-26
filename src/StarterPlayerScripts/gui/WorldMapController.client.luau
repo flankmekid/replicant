@@ -202,19 +202,25 @@ pointer.BorderSizePixel = 0
 pointer.ZIndex = 4
 pointer.Parent = facingArrow
 
--- The N on the rim shows where north is as the map turns.
-local northLabel = Instance.new("TextLabel")
-northLabel.Name = "North"
-northLabel.AnchorPoint = Vector2.new(0.5, 0.5)
-northLabel.Size = UDim2.fromOffset(18, 18)
-northLabel.BackgroundTransparency = 1
-northLabel.Font = Enum.Font.Fondamento
-northLabel.TextSize = 18
-northLabel.TextColor3 = C.gold
-northLabel.TextStrokeTransparency = 0.2
-northLabel.Text = "N"
-northLabel.ZIndex = 6
-northLabel.Parent = frame
+-- N, E, S, and W on the rim show the compass as the map turns. Each sits at its turn
+-- clockwise from north; N stands out, the others are quieter.
+local compassLabels = {}
+for i, letter in ipairs({ "N", "E", "S", "W" }) do
+	local isNorth = letter == "N"
+	local label = Instance.new("TextLabel")
+	label.Name = "Compass" .. letter
+	label.AnchorPoint = Vector2.new(0.5, 0.5)
+	label.Size = UDim2.fromOffset(18, 18)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.Fondamento
+	label.TextSize = if isNorth then 18 else 15
+	label.TextColor3 = if isNorth then C.gold else Color3.fromRGB(190, 176, 150)
+	label.TextStrokeTransparency = 0.2
+	label.Text = letter
+	label.ZIndex = 6
+	label.Parent = frame
+	compassLabels[label] = (i - 1) * 90
+end
 
 -- The expand button. Its icon is a small outlined square that grows when expanded.
 local expandButton = Instance.new("TextButton")
@@ -801,10 +807,11 @@ local function update(dt: number)
 	end
 
 	-- North is to the right in the base layout, at 90 degrees from screen up.
-	local northAngle = math.rad(90 - cameraAngle)
 	local radius = frame.AbsoluteSize.X / 2 - 14
-	northLabel.Position =
-		UDim2.new(0.5, math.sin(northAngle) * radius, 0.5, -math.cos(northAngle) * radius)
+	for label, turn in pairs(compassLabels) do
+		local angle = math.rad(90 + turn - cameraAngle)
+		label.Position = UDim2.new(0.5, math.sin(angle) * radius, 0.5, -math.cos(angle) * radius)
+	end
 
 	if not dragging and os.clock() - lastPanAt > snapBackDelay then
 		pan = pan:Lerp(Vector2.zero, math.min(1, dt * snapBackRate))
