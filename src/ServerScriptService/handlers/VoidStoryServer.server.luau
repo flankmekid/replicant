@@ -12,9 +12,10 @@ local Workspace = game:GetService("Workspace")
 local VoidVisuals = require(ServerScriptService.modules.VoidVisuals)
 local VoidRiftConfig = require(ServerScriptService.modules.VoidRiftConfig)
 local StoryBoss = require(ServerScriptService.modules.StoryBoss)
+local WorldAnchors = require(game:GetService("ReplicatedStorage").modules.WorldAnchors)
 
-local campCenter = Vector3.new(2798, 147, -3262)
-local arenaPoint = Vector3.new(1240, 143, -6478)
+local campCenter = WorldAnchors.Position("Story", "VoidwalkerCamp", Vector3.new(2798, 147, -3262))
+local arenaPoint = WorldAnchors.Position("Story", "HollowCrownArena", Vector3.new(1240, 143, -6478))
 
 local violet = VoidRiftConfig.Color
 

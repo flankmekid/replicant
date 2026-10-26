@@ -32,6 +32,51 @@ local TrackerProgress = TrackerFrame:WaitForChild("QuestProgress")
 local TrackerType = TrackerFrame:WaitForChild("QuestType")
 local MinimiseBtn = TrackerFrame:WaitForChild("MinimiseButton")
 
+-- The tracker sits at the left of the screen, middle height, away from the minimap and
+-- the leaderboard. The step line has its own row and wraps, so a long step stays on
+-- screen. The place's layout was right-aligned at the right edge; this replaces it.
+do
+	TrackerFrame.AnchorPoint = Vector2.new(0, 0.5)
+	TrackerFrame.Position = UDim2.fromScale(0.012, 0.44)
+	TrackerFrame.Size = UDim2.fromScale(0.2, 0.1)
+
+	local function maxSize(label, size)
+		local constraint = label:FindFirstChildOfClass("UITextSizeConstraint")
+			or Instance.new("UITextSizeConstraint")
+		constraint.MaxTextSize = size
+		constraint.Parent = label
+	end
+
+	TrackerTitle.Position = UDim2.fromScale(0.04, 0)
+	TrackerTitle.Size = UDim2.fromScale(0.86, 0.34)
+	TrackerTitle.TextXAlignment = Enum.TextXAlignment.Left
+	TrackerTitle.TextScaled = true
+	TrackerTitle.TextWrapped = true
+	maxSize(TrackerTitle, 26)
+
+	TrackerProgress.Position = UDim2.fromScale(0.04, 0.36)
+	TrackerProgress.Size = UDim2.fromScale(0.94, 0.38)
+	TrackerProgress.TextXAlignment = Enum.TextXAlignment.Left
+	TrackerProgress.TextYAlignment = Enum.TextYAlignment.Top
+	TrackerProgress.TextScaled = true
+	TrackerProgress.TextWrapped = true
+	TrackerProgress.Font = Enum.Font.Merriweather
+	maxSize(TrackerProgress, 16)
+
+	TrackerType.Position = UDim2.fromScale(0.04, 0.76)
+	TrackerType.Size = UDim2.fromScale(0.6, 0.2)
+	TrackerType.TextXAlignment = Enum.TextXAlignment.Left
+	TrackerType.TextSize = 14
+
+	MinimiseBtn.Position = UDim2.fromScale(0.92, 0.02)
+
+	local ink = TrackerFrame:FindFirstChild("ImageLabel")
+	if ink and ink:IsA("ImageLabel") then
+		ink.Position = UDim2.fromScale(-0.08, -0.4)
+		ink.Size = UDim2.fromScale(1.2, 1.8)
+	end
+end
+
 local JournalFrame = GUI:WaitForChild("JournalFrame")
 local QuestListFrame = JournalFrame:WaitForChild("QuestList")
 local QuestDetailFrame = JournalFrame:WaitForChild("QuestDetail")
@@ -706,23 +751,10 @@ TrackToggleBtn.MouseButton1Click:Connect(function()
 	end
 
 	if trackedId == selectedId then
-		local fallback = nil
-		for id in pairs(activeQuests) do
-			if id ~= selectedId then
-				fallback = id
-				break
-			end
-		end
-
-		if fallback then
-			trackedId = fallback
-			QuestActionRemote:FireServer("Track", fallback)
-		else
-			trackedId = nil
-			trackerMinimised = true
-			MinimiseBtn.Text = "+"
-			QuestActionRemote:FireServer("Track", nil)
-		end
+		-- Untracking clears the tracker. It does not pick another quest: the player chose
+		-- to follow nothing.
+		trackedId = nil
+		QuestActionRemote:FireServer("Track", nil)
 	else
 		trackedId = selectedId
 		trackerMinimised = false
@@ -946,6 +978,7 @@ local function refreshSites()
 		end
 	end
 	for siteId, site in pairs(QuestConfig.Sites) do
+		local sitePosition = QuestConfig.SitePosition(siteId)
 		local part = siteParts[siteId]
 		if waiting[siteId] and not part then
 			part = Instance.new("Part")
@@ -955,7 +988,7 @@ local function refreshSites()
 			part.CanQuery = false
 			part.Transparency = 1
 			part.Size = Vector3.new(1, 1, 1)
-			part.Position = site.Position + Vector3.new(0, 2, 0)
+			part.Position = sitePosition + Vector3.new(0, 2, 0)
 			part.Parent = Workspace
 			-- A faint gold glow on the ground shows where to stand.
 			local glow = Instance.new("Part")
@@ -970,11 +1003,11 @@ local function refreshSites()
 			params.FilterType = Enum.RaycastFilterType.Exclude
 			params.FilterDescendantsInstances = { part, Player.Character }
 			local hit = Workspace:Raycast(
-				site.Position + Vector3.new(0, 5, 0),
+				sitePosition + Vector3.new(0, 5, 0),
 				Vector3.new(0, -20, 0),
 				params
 			)
-			local ground = if hit then hit.Position else site.Position
+			local ground = if hit then hit.Position else sitePosition
 			glow.CFrame = CFrame.new(ground + Vector3.new(0, 0.05, 0))
 				* CFrame.Angles(0, 0, math.rad(90))
 			glow.Color = Color3.fromRGB(200, 180, 120)
@@ -996,7 +1029,7 @@ local function refreshSites()
 			prompt.Triggered:Connect(function()
 				QuestSiteRemote:FireServer(siteId)
 				if site.Night and Lighting:GetAttribute("IsNight") then
-					siteFlare(site.Position)
+					siteFlare(sitePosition)
 				end
 			end)
 			siteParts[siteId] = part

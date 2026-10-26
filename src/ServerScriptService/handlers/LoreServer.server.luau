@@ -13,6 +13,7 @@ local CollectionService = game:GetService("CollectionService")
 
 local LoreConfig = require(ReplicatedStorage.modules.LoreConfig)
 local LoreService = require(ServerScriptService.modules.LoreService)
+local WorldAnchors = require(ReplicatedStorage.modules.WorldAnchors)
 
 local objectsFolder = Instance.new("Folder")
 objectsFolder.Name = "LoreObjects"
@@ -240,10 +241,14 @@ for loreId, entry in pairs(LoreConfig.Entries) do
 		continue
 	end
 
-	local ground = groundAt(entry.Position)
-	-- A fixed turn per entry, so the objects do not all face the same way.
-	local yaw = (string.len(loreId) * 47) % 360
-	local base = CFrame.new(ground) * CFrame.Angles(0, math.rad(yaw), 0)
+	-- The anchor part in workspace.WorldAnchors.Lore places and turns the object; without
+	-- one, the entry's Position and a fixed turn per entry are used.
+	local placement = WorldAnchors.Get("Lore", loreId)
+	local ground = groundAt(if placement then placement.Position else entry.Position)
+	local turn = if placement
+		then select(2, placement.CFrame:ToOrientation())
+		else math.rad((string.len(loreId) * 47) % 360)
+	local base = CFrame.new(ground) * CFrame.Angles(0, turn, 0)
 
 	local model = Instance.new("Model")
 	model.Name = loreId

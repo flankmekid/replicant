@@ -381,7 +381,8 @@ function QuestManager.UseSite(player, siteId)
 	end
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
-	if not root or (root.Position - site.Position).Magnitude > siteRange then
+	local sitePosition = QuestConfig.SitePosition(siteId)
+	if not root or (root.Position - sitePosition).Magnitude > siteRange then
 		return
 	end
 
@@ -412,7 +413,7 @@ function QuestManager.UseSite(player, siteId)
 	end
 
 	if site.GrantsLore then
-		LoreService.Record(player, site.GrantsLore, site.Position)
+		LoreService.Record(player, site.GrantsLore, sitePosition)
 	end
 	QuestManager.Signal(player, "Site:" .. siteId)
 end

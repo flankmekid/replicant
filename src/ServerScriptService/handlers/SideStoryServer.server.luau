@@ -13,9 +13,14 @@ local Workspace = game:GetService("Workspace")
 local QuestConfig = require(ReplicatedStorage.QuestSystem.QuestConfig)
 local QuestManager = require(ServerScriptService.modules.QuestServer)
 local StoryBoss = require(ServerScriptService.modules.StoryBoss)
+local WorldAnchors = require(ReplicatedStorage.modules.WorldAnchors)
+
+-- The anchor parts are for Studio only.
+WorldAnchors.HideAll()
 
 local gold = Color3.fromRGB(200, 180, 120)
-local castellanArena = Vector3.new(-1686, 101, -89)
+local castellanArena =
+	WorldAnchors.Position("Story", "CastellanArena", Vector3.new(-1686, 101, -89))
 
 ---------------------------------------------------------------------------------------
 -- Quest markers.
@@ -72,10 +77,16 @@ for name, path in pairs(npcMarkers) do
 	end
 end
 marker("CastellanMarker", StoryBoss.Ground(castellanArena) + Vector3.new(0, 3, 0))
-marker("KenseiStoneMarker", QuestConfig.Sites.KenseiStone.Position + Vector3.new(0, 3, 0))
-marker("YunaGraveMarker", QuestConfig.Sites.YunaGrave.Position + Vector3.new(0, 3, 0))
-marker("StoneGolemMarker", Vector3.new(2050, 136, -3137))
-marker("AmalgamMarker", Vector3.new(1857, 143, -3690))
+marker("KenseiStoneMarker", QuestConfig.SitePosition("KenseiStone") + Vector3.new(0, 3, 0))
+marker("YunaGraveMarker", QuestConfig.SitePosition("YunaGrave") + Vector3.new(0, 3, 0))
+marker(
+	"StoneGolemMarker",
+	WorldAnchors.Position("Story", "StoneGolems", Vector3.new(2050, 136, -3137))
+)
+marker(
+	"AmalgamMarker",
+	WorldAnchors.Position("Story", "AmalgamGolem", Vector3.new(1857, 143, -3690))
+)
 
 ---------------------------------------------------------------------------------------
 -- The Fallen Castellan.

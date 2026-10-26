@@ -3,6 +3,10 @@
 -- Every quest, keyed by quest ID: its text, type, progress goal, rewards, marker part,
 -- chain, and the class quest milestones.
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local WorldAnchors = require(ReplicatedStorage.modules.WorldAnchors)
+
 local QuestConfig = {}
 
 -- QuestConfig.Sites holds the places where a quest step is done by hand, keyed by site
@@ -26,6 +30,8 @@ QuestConfig.Sites = {
 		GrantsLore = "yuna_note",
 	},
 	YunaLantern = {
+		-- The same place as YunaGrave, so it follows that anchor.
+		Anchor = "YunaGrave",
 		Position = Vector3.new(2509, 120, -3270),
 		Object = "Where Yuna Fell",
 		Action = "Tend the light",
@@ -34,6 +40,18 @@ QuestConfig.Sites = {
 		RequiresItem = "Lantern",
 	},
 }
+
+-- QuestConfig.SitePosition() - get where a quest site is
+-- @siteId: a key in QuestConfig.Sites
+--
+-- The part workspace.WorldAnchors.QuestSites.<Anchor or siteId> places the site, so it
+-- can be moved in Studio; the site's Position is the default.
+--
+-- Return: the position.
+function QuestConfig.SitePosition(siteId: string): Vector3
+	local site = QuestConfig.Sites[siteId]
+	return WorldAnchors.Position("QuestSites", site.Anchor or siteId, site.Position)
+end
 
 -- QuestConfig.Quests holds every quest, keyed by quest ID. TargetPartName is the name
 -- of the Workspace part that the quest marker points at.
