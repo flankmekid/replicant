@@ -518,7 +518,9 @@ local function updateEventMarker(source: Instance, markerFrame: Frame)
 	local dot = markerFrame:FindFirstChild("Dot") :: Frame
 	local area = markerFrame:FindFirstChild("Area") :: Frame
 	local label = markerFrame:FindFirstChild("Label") :: TextLabel
-	dot.BackgroundColor3 = color
+	if source:GetAttribute("Kind") == nil then
+		dot.BackgroundColor3 = color
+	end
 	label.Text = source:GetAttribute("Title") or ""
 	label.TextColor3 = color
 
@@ -529,6 +531,75 @@ local function updateEventMarker(source: Instance, markerFrame: Frame)
 		area.Visible = true
 	else
 		area.Visible = false
+	end
+end
+
+-- Gives a marker of a known kind its own glyph: a black spire for a rift, a pulsing
+-- ring for the Bearer, a lantern for the merchant, and a black shard for the cache. The
+-- glyphs use the marker's color for their light and black for their body.
+local function styleGlyph(dot: Frame, stroke: UIStroke, kind: string?, color: Color3)
+	local black = Color3.fromRGB(14, 11, 18)
+	if kind == "Rift" then
+		dot.Rotation = 0
+		dot.Size = UDim2.fromOffset(7, 18)
+		dot.BackgroundColor3 = black
+		stroke.Color = color
+		stroke.Thickness = 1.5
+		local core = Instance.new("Frame")
+		core.AnchorPoint = Vector2.new(0.5, 0.5)
+		core.Position = UDim2.fromScale(0.5, 0.45)
+		core.Size = UDim2.fromOffset(3, 4)
+		core.BackgroundColor3 = color
+		core.BorderSizePixel = 0
+		core.ZIndex = 4
+		core.Parent = dot
+		table.insert(uprightLabels, dot)
+	elseif kind == "Bearer" then
+		dot.Rotation = 0
+		dot.Size = UDim2.fromOffset(16, 16)
+		dot.BackgroundTransparency = 1
+		stroke.Color = color
+		stroke.Thickness = 2.5
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(1, 0)
+		corner.Parent = dot
+		local scale = Instance.new("UIScale")
+		scale.Parent = dot
+		TweenService:Create(
+			scale,
+			TweenInfo.new(0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+			{ Scale = 1.5 }
+		):Play()
+	elseif kind == "Merchant" then
+		dot.Rotation = 0
+		dot.Size = UDim2.fromOffset(10, 10)
+		dot.BackgroundColor3 = color
+		stroke.Color = black
+		stroke.Thickness = 2
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(1, 0)
+		corner.Parent = dot
+		local glow = Instance.new("UIStroke")
+		glow.Color = color
+		glow.Thickness = 5
+		glow.Transparency = 0.7
+		glow.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		-- A second stroke is not allowed on one frame, so the glow sits on a frame behind.
+		local halo = Instance.new("Frame")
+		halo.AnchorPoint = Vector2.new(0.5, 0.5)
+		halo.Position = UDim2.fromScale(0.5, 0.5)
+		halo.Size = UDim2.fromScale(1, 1)
+		halo.BackgroundTransparency = 1
+		halo.ZIndex = 2
+		halo.Parent = dot
+		local haloCorner = corner:Clone()
+		haloCorner.Parent = halo
+		glow.Parent = halo
+	elseif kind == "Cache" then
+		dot.Size = UDim2.fromOffset(9, 9)
+		dot.BackgroundColor3 = black
+		stroke.Color = color
+		stroke.Thickness = 2
 	end
 end
 
@@ -568,6 +639,7 @@ local function addEventMarker(source: Instance)
 	dotStroke.Color = Color3.fromRGB(20, 16, 14)
 	dotStroke.Thickness = 2
 	dotStroke.Parent = dot
+	styleGlyph(dot, dotStroke, source:GetAttribute("Kind"), source:GetAttribute("Color") or C.gold)
 
 	local label = Instance.new("TextLabel")
 	label.Name = "Label"
@@ -772,10 +844,12 @@ eventMarkersFolder.ChildAdded:Connect(addEventMarker)
 eventMarkersFolder.ChildRemoved:Connect(function(source)
 	local markerFrame = eventMarkerFrames[source]
 	if markerFrame then
-		local label = markerFrame:FindFirstChild("Label")
-		local index = label and table.find(uprightLabels, label :: GuiObject)
-		if index then
-			table.remove(uprightLabels, index)
+		for _, name in ipairs({ "Label", "Dot" }) do
+			local child = markerFrame:FindFirstChild(name)
+			local index = child and table.find(uprightLabels, child :: GuiObject)
+			if index then
+				table.remove(uprightLabels, index)
+			end
 		end
 		markerFrame:Destroy()
 		eventMarkerFrames[source] = nil

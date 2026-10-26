@@ -1,8 +1,9 @@
 -- SPDX-License-Identifier: MIT
 --
 -- Sells what Void Shards buy (VoidShardConfig) and runs the consumables. Two shops sell
--- them: the Void tab of the rest menu at any spire, and the Void Merchant, who stands at
--- workspace.VoidMerchantSpot from nightfall to dawn. The server checks the place, the
+-- them: the Void tab of the rest menu at any spire, and the Void Merchant, who stands
+-- at one of the spots in workspace.VoidMerchantSpots from nightfall to dawn, a different
+-- one each night. Every spot has a camp all the time, so players learn where to look. The server checks the place, the
 -- price, and the item for every buy, because the client can send anything.
 --
 -- The consumables are stackable tools in ServerStorage.Equipment, made here at start
@@ -45,9 +46,11 @@ local color = VoidShardConfig.Color
 local draughtReadyAt: { [Player]: number } = {}
 
 local merchant: Model? = nil
+local lastSpot: BasePart? = nil
+local campLights: { PointLight } = {}
 
 local function tell(player: Player, title: string, body: string?)
-	WorldEvents.Announce(title, body, color, { player })
+	WorldEvents.Announce(title, body, color, { player }, "Void")
 end
 
 -- Consumables.
@@ -362,11 +365,22 @@ local function spawnMerchant()
 	if merchant then
 		return
 	end
-	local spot = Workspace:FindFirstChild("VoidMerchantSpot")
-	if not spot or not spot:IsA("BasePart") then
-		warn("[VoidShopServer] workspace.VoidMerchantSpot is missing, so no Void Merchant.")
+	local spotsFolder = Workspace:FindFirstChild("VoidMerchantSpots")
+	local spots = {}
+	for _, child in ipairs(spotsFolder and spotsFolder:GetChildren() or {}) do
+		if child:IsA("BasePart") and child ~= lastSpot then
+			table.insert(spots, child)
+		end
+	end
+	if #spots == 0 and lastSpot then
+		table.insert(spots, lastSpot)
+	end
+	if #spots == 0 then
+		warn("[VoidShopServer] workspace.VoidMerchantSpots has no spots, so no Void Merchant.")
 		return
 	end
+	local spot = spots[math.random(1, #spots)] :: BasePart
+	lastSpot = spot
 
 	local assets = ServerStorage:FindFirstChild("RiftAssets")
 	local template = assets and assets:FindFirstChild("Void Merchant")
@@ -406,6 +420,7 @@ local function spawnMerchant()
 		Title = "Void Merchant",
 		Position = root.Position,
 		Color = color,
+		Kind = "Merchant",
 	})
 end
 
@@ -418,6 +433,35 @@ local function despawnMerchant()
 	openShopRemote:FireAllClients("Close", "Merchant")
 end
 
+-- Builds a camp at every spot once. The lanterns burn only at night.
+local function buildCamps()
+	local spotsFolder = Workspace:FindFirstChild("VoidMerchantSpots")
+	if not spotsFolder then
+		return
+	end
+	local camps = Instance.new("Folder")
+	camps.Name = "VoidCamps"
+	for _, spot in ipairs(spotsFolder:GetChildren()) do
+		if spot:IsA("BasePart") then
+			local camp = VoidVisuals.BuildCamp(spot.CFrame)
+			camp.Name = "VoidCamp_" .. spot.Name
+			local light = camp:FindFirstChild("CampLight", true)
+			if light and light:IsA("PointLight") then
+				table.insert(campLights, light)
+			end
+			camp.Parent = camps
+		end
+	end
+	camps.Parent = Workspace
+end
+
+local function setCampLights(lit: boolean)
+	for _, light in ipairs(campLights) do
+		light.Enabled = lit
+	end
+end
+
+buildCamps()
 ensureConsumableTools()
 for _, tool in ipairs(CollectionService:GetTagged(consumableTag)) do
 	hookConsumable(tool)
@@ -425,12 +469,14 @@ end
 CollectionService:GetInstanceAddedSignal(consumableTag):Connect(hookConsumable)
 
 WorldEvents.OnPeriodChanged(function()
+	setCampLights(WorldEvents.IsNight())
 	if WorldEvents.IsNight() then
 		spawnMerchant()
 	else
 		despawnMerchant()
 	end
 end)
+setCampLights(WorldEvents.IsNight())
 if WorldEvents.IsNight() then
 	spawnMerchant()
 end

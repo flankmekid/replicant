@@ -38,6 +38,21 @@ banner.BackgroundTransparency = 1
 banner.Visible = false
 banner.Parent = screenGui
 
+-- A Void banner sits on a smear of black ink, the brush stroke behind the zone titles.
+local inkImage = "rbxassetid://80520875747208"
+local bannerInk = Instance.new("ImageLabel")
+bannerInk.Name = "Ink"
+bannerInk.AnchorPoint = Vector2.new(0.5, 0.5)
+bannerInk.Position = UDim2.fromScale(0.5, 0.48)
+bannerInk.Size = UDim2.fromScale(1.3, 1.9)
+bannerInk.BackgroundTransparency = 1
+bannerInk.Image = inkImage
+bannerInk.ImageColor3 = Color3.new(0, 0, 0)
+bannerInk.ScaleType = Enum.ScaleType.Stretch
+bannerInk.ZIndex = 0
+bannerInk.Visible = false
+bannerInk.Parent = banner
+
 local bannerTitle = Instance.new("TextLabel")
 bannerTitle.Name = "Title"
 bannerTitle.Size = UDim2.fromScale(1, 0.55)
@@ -82,7 +97,10 @@ for _, label in ipairs({ bannerTitle, bannerBody }) do
 	stroke.Parent = label
 end
 
+local inkOpacity = 0.15
+
 local function setBannerTransparency(t: number)
+	bannerInk.ImageTransparency = inkOpacity + (1 - inkOpacity) * t
 	bannerTitle.TextTransparency = t
 	bannerBody.TextTransparency = t
 	bannerRule.BackgroundTransparency = t
@@ -114,6 +132,7 @@ local function showNext()
 	bannerTitle.TextColor3 = accent
 	bannerRule.BackgroundColor3 = accent
 	bannerBody.Text = tostring(entry.Body or "")
+	bannerInk.Visible = entry.Style == "Void"
 	fade.Value = 1
 	setBannerTransparency(1)
 	banner.Visible = true

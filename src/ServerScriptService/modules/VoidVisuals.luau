@@ -308,6 +308,128 @@ function VoidVisuals.MakeFloating(part: BasePart)
 	tagFloat(part, 0.5, 1.2, 0.8)
 end
 
+-- VoidVisuals.BuildCamp() - build the Void Merchant's camp around a spot
+-- @spot: the CFrame of the spot on the ground, facing where customers come from
+--
+-- A rug where the merchant stands, an awning behind, crates with a shard on top, a
+-- lantern post, and a broken black obelisk. The lantern's light is named CampLight, so
+-- the caller can light it at night.
+--
+-- Return: the camp model, not yet parented.
+function VoidVisuals.BuildCamp(spot: CFrame): Model
+	local camp = Instance.new("Model")
+	camp.Name = "VoidCamp"
+	local wood = Color3.fromRGB(46, 34, 28)
+	local cloth = Color3.fromRGB(38, 22, 54)
+	local function add(
+		name: string,
+		size: Vector3,
+		offset: CFrame,
+		material: Enum.Material,
+		color: Color3,
+		solid: boolean?
+	)
+		local part = makePart({
+			Name = name,
+			Size = size,
+			CFrame = spot * offset,
+			Material = material,
+			Color = color,
+			CanCollide = solid == true,
+			CanQuery = solid == true,
+		})
+		part.Parent = camp
+		return part
+	end
+
+	add("Rug", Vector3.new(7, 0.2, 5), CFrame.new(0, -0.4, 0), Enum.Material.Fabric, cloth)
+
+	-- The awning: two posts behind the merchant and a sloped cloth over them.
+	for _, side in ipairs({ -1, 1 }) do
+		add(
+			"Post",
+			Vector3.new(0.6, 8, 0.6),
+			CFrame.new(side * 4.5, 3.5, 3),
+			Enum.Material.Wood,
+			wood,
+			true
+		)
+	end
+	add(
+		"Awning",
+		Vector3.new(10.5, 0.25, 6.5),
+		CFrame.new(0, 7.2, 0.6) * CFrame.Angles(math.rad(-14), 0, 0),
+		Enum.Material.Fabric,
+		cloth
+	)
+
+	-- Crates to the merchant's right, with a shard of the Void set out on top.
+	add(
+		"Crate",
+		Vector3.new(2.6, 2.6, 2.6),
+		CFrame.new(-4.6, 0.8, -0.4) * CFrame.Angles(0, math.rad(12), 0),
+		Enum.Material.WoodPlanks,
+		wood,
+		true
+	)
+	add(
+		"Crate",
+		Vector3.new(1.8, 1.8, 1.8),
+		CFrame.new(-4.4, 3, -0.2) * CFrame.Angles(0, math.rad(-20), 0),
+		Enum.Material.WoodPlanks,
+		wood,
+		true
+	)
+	local wares = VoidVisuals.MakeShard(1.3, true)
+	wares.CFrame = spot * CFrame.new(-4.4, 5, -0.2)
+	wares.Parent = camp
+	VoidVisuals.MakeFloating(wares)
+
+	-- The lantern post to the merchant's left.
+	add(
+		"LanternPost",
+		Vector3.new(0.4, 7, 0.4),
+		CFrame.new(4.6, 3, -1.2),
+		Enum.Material.Wood,
+		wood,
+		true
+	)
+	add(
+		"LanternArm",
+		Vector3.new(1.6, 0.3, 0.3),
+		CFrame.new(4.0, 6.3, -1.2),
+		Enum.Material.Wood,
+		wood
+	)
+	local lantern = add(
+		"Lantern",
+		Vector3.new(0.7, 0.9, 0.7),
+		CFrame.new(3.4, 5.6, -1.2),
+		Enum.Material.Neon,
+		VoidVisuals.Violet
+	)
+	local light = Instance.new("PointLight")
+	light.Name = "CampLight"
+	light.Color = VoidVisuals.Violet
+	light.Range = 18
+	light.Brightness = 1.8
+	light.Enabled = false
+	light.Parent = lantern
+
+	-- A broken black obelisk behind it all, cracked with a violet seam.
+	local shard = add(
+		"Obelisk",
+		Vector3.new(2.6, 9, 2.6),
+		CFrame.new(-2.5, 3.6, 5.5) * CFrame.Angles(math.rad(-9), math.rad(25), math.rad(7)),
+		Enum.Material.Slate,
+		VoidVisuals.Black,
+		true
+	)
+	addSeam(camp, shard.CFrame * CFrame.new(1.3, -0.5, 1.3), 7, 0.14)
+
+	return camp
+end
+
 -- VoidVisuals.Highlight() - outline a model as touched by the Void
 -- @model: the model
 -- @name: the name of the Highlight, so it can be found and removed

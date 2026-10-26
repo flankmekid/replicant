@@ -21,12 +21,12 @@ local shopRemote = shopFolder:WaitForChild("Shop") :: RemoteFunction
 local openShopRemote = shopFolder:WaitForChild("OpenShop") :: RemoteEvent
 local localShop = shopFolder:WaitForChild("LocalShop") :: BindableEvent
 
--- The rest menu's colors, so the Void tab sits in with the other rest panels.
+-- The rest menu's layout in the Void's colors: black first, a violet edge.
 local C = {
-	bg = Color3.fromRGB(18, 15, 10),
-	row = Color3.fromRGB(30, 25, 18),
-	rowHover = Color3.fromRGB(40, 33, 22),
-	goldDim = Color3.fromRGB(140, 110, 35),
+	bg = Color3.fromRGB(12, 10, 16),
+	row = Color3.fromRGB(22, 18, 28),
+	rowHover = Color3.fromRGB(32, 25, 42),
+	edge = Color3.fromRGB(78, 50, 120),
 	white = Color3.fromRGB(235, 225, 205),
 	muted = Color3.fromRGB(140, 128, 108),
 	bad = Color3.fromRGB(200, 90, 80),
@@ -58,7 +58,7 @@ windowCorner.CornerRadius = UDim.new(0, 10)
 windowCorner.Parent = window
 
 local windowStroke = Instance.new("UIStroke")
-windowStroke.Color = C.goldDim
+windowStroke.Color = C.edge
 windowStroke.Thickness = 1
 windowStroke.Parent = window
 
@@ -105,7 +105,7 @@ list.Size = UDim2.new(1, 0, 1, -86)
 list.BackgroundTransparency = 1
 list.BorderSizePixel = 0
 list.ScrollBarThickness = 3
-list.ScrollBarImageColor3 = C.goldDim
+list.ScrollBarImageColor3 = C.edge
 list.CanvasSize = UDim2.new()
 list.AutomaticCanvasSize = Enum.AutomaticSize.Y
 list.Parent = window
@@ -205,10 +205,24 @@ rebuild = function()
 
 		local costLabel = makeLabel(row, 14, if canAfford or isOwned then C.shard else C.bad)
 		costLabel.AnchorPoint = Vector2.new(1, 0)
-		costLabel.Position = UDim2.new(1, -12, 0, 8)
-		costLabel.Size = UDim2.fromOffset(86, 18)
+		costLabel.Position = UDim2.new(1, -28, 0, 8)
+		costLabel.Size = UDim2.fromOffset(72, 18)
 		costLabel.TextXAlignment = Enum.TextXAlignment.Right
-		costLabel.Text = `{item.Cost} shards`
+		costLabel.Text = tostring(item.Cost)
+
+		-- A small black shard stands for the currency.
+		local glyph = Instance.new("Frame")
+		glyph.AnchorPoint = Vector2.new(0.5, 0.5)
+		glyph.Position = UDim2.new(1, -18, 0, 17)
+		glyph.Size = UDim2.fromOffset(8, 8)
+		glyph.Rotation = 45
+		glyph.BackgroundColor3 = VoidShardConfig.CoreColor
+		glyph.BorderSizePixel = 0
+		glyph.Parent = row
+		local glyphEdge = Instance.new("UIStroke")
+		glyphEdge.Color = C.shard
+		glyphEdge.Thickness = 1.5
+		glyphEdge.Parent = glyph
 
 		local buyButton = Instance.new("TextButton")
 		buyButton.AnchorPoint = Vector2.new(1, 1)

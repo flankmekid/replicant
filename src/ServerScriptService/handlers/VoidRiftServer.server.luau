@@ -68,6 +68,11 @@ local cache = {
 	sealed = false,
 }
 
+-- Every rift banner sits on the black ink of the Void.
+local function announce(title: string, body: string?, recipients: { Player }?)
+	WorldEvents.Announce(title, body, Config.Color, recipients, "Void")
+end
+
 local function rollRange(range: { number }): number
 	return math.random(range[1], range[2])
 end
@@ -259,7 +264,7 @@ local function dropCache(reason: string)
 	local position = cache.lastPosition
 	clearBearer()
 	spawnCacheAt(groundAt(position))
-	WorldEvents.Announce("The Cache Has Fallen", `{name} {reason}. It lies open.`, Config.Color)
+	announce("The Cache Has Fallen", `{name} {reason}. It lies open.`)
 end
 
 local function setBearer(player: Player)
@@ -315,11 +320,7 @@ local function setBearer(player: Player)
 	)
 
 	setSealPromptsEnabled(true)
-	WorldEvents.Announce(
-		`{player.DisplayName} Bears the Cache`,
-		"Stop them before they reach a spire.",
-		Config.Color
-	)
+	announce(`{player.DisplayName} Bears the Cache`, "Stop them before they reach a spire.")
 end
 
 local function takeCache(player: Player)
@@ -358,7 +359,7 @@ spawnCacheAt = function(position: Vector3)
 	cache.lastPosition = position
 	WorldEvents.SetMarker(
 		cacheMarkerId,
-		{ Title = "Rift Cache", Position = position, Color = Config.Color }
+		{ Title = "Rift Cache", Position = position, Color = Config.Color, Kind = "Cache" }
 	)
 end
 
@@ -382,12 +383,7 @@ local function sealCache(player: Player, spire)
 		return
 	end
 	if not DataManager.IsAttuned(player, spire.Id) then
-		WorldEvents.Announce(
-			"Not Attuned",
-			"Seal the cache at a spire you are attuned to.",
-			Config.Color,
-			{ player }
-		)
+		announce("Not Attuned", "Seal the cache at a spire you are attuned to.", { player })
 		return
 	end
 
@@ -400,11 +396,7 @@ local function sealCache(player: Player, spire)
 	IchorDrops.Give(player, ichor, spirePart and spirePart.Position)
 	DataManager.AddLiturgy(player, Config.SealLiturgy)
 	removeCache()
-	WorldEvents.Announce(
-		`{player.DisplayName} Sealed the Rift`,
-		`At the {spire.Name}.`,
-		Config.Color
-	)
+	announce(`{player.DisplayName} Sealed the Rift`, `At the {spire.Name}.`)
 end
 
 local function createSealPrompts()
@@ -454,7 +446,7 @@ local function endRift(rift: Rift, title: string?, body: string?)
 	end
 	WorldEvents.RemoveMarker(riftMarkerId)
 	if title then
-		WorldEvents.Announce(title, body, Config.Color)
+		announce(title, body)
 	end
 	activeRift = nil
 	nextRiftAt = os.clock() + rollRange(Config.RiftGap)
@@ -497,9 +489,10 @@ local function runRift(forcedSite: BasePart?)
 		Title = "Void Rift",
 		Position = ground,
 		Color = Config.Color,
+		Kind = "Rift",
 		Radius = Config.MarkerRadius,
 	})
-	WorldEvents.Announce("A Rift Tears Open", `Over {rift.zoneTitle}.`, Config.Color)
+	announce("A Rift Tears Open", `Over {rift.zoneTitle}.`)
 	task.wait(Config.WarningTime)
 
 	local started = os.clock()
@@ -542,7 +535,7 @@ local function runRift(forcedSite: BasePart?)
 			wardenFell = root.Position
 		end
 	end)
-	WorldEvents.Announce("The Rift Warden Emerges", `At {rift.zoneTitle}.`, Config.Color)
+	announce("The Rift Warden Emerges", `At {rift.zoneTitle}.`)
 
 	local slain = waitFor(rift, Config.WardenTimeout, function()
 		return warden.Dead == true
@@ -556,11 +549,7 @@ local function runRift(forcedSite: BasePart?)
 	VoidVisuals.Shatter(rift.fx)
 	WorldEvents.RemoveMarker(riftMarkerId)
 	spawnCacheAt(groundAt(wardenFell, { warden.Model }))
-	WorldEvents.Announce(
-		"The Rift Warden Falls",
-		"Its cache lies open. Seal it at a spire you are attuned to.",
-		Config.Color
-	)
+	announce("The Rift Warden Falls", "Its cache lies open. Seal it at a spire you are attuned to.")
 
 	local cacheEndsAt = os.clock() + Config.CacheLifetime
 	while not cache.sealed and os.clock() < cacheEndsAt do
@@ -650,6 +639,7 @@ task.spawn(function()
 				Title = "Rift Bearer",
 				Position = root.Position + jitter,
 				Color = Config.Color,
+				Kind = "Bearer",
 				Radius = Config.BearerMarkerRadius,
 			})
 		end

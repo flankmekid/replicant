@@ -21,6 +21,8 @@ export type MarkerInfo = {
 	Position: Vector3,
 	Color: Color3?,
 	Radius: number?,
+	-- How the map draws the dot: "Rift", "Bearer", "Merchant", or nil for a plain diamond.
+	Kind: string?,
 }
 
 local periodChanged = Instance.new("BindableEvent")
@@ -94,15 +96,17 @@ end
 -- @body: the small line under it, or nil
 -- @accent: the color of the title and the rule, or nil for the default gold
 -- @recipients: the players to show it to, or nil for everyone
+-- @style: "Void" for a banner on a black ink smear, or nil for the plain banner
 --
 -- Return: nothing.
 function WorldEvents.Announce(
 	title: string,
 	body: string?,
 	accent: Color3?,
-	recipients: { Player }?
+	recipients: { Player }?,
+	style: string?
 )
-	local payload = { Title = title, Body = body, Accent = accent }
+	local payload = { Title = title, Body = body, Accent = accent, Style = style }
 	if recipients then
 		for _, player in ipairs(recipients) do
 			announceRemote:FireClient(player, payload)
@@ -130,6 +134,7 @@ function WorldEvents.SetMarker(id: string, info: MarkerInfo)
 	marker:SetAttribute("Z", info.Position.Z)
 	marker:SetAttribute("Color", info.Color or Color3.fromRGB(200, 180, 120))
 	marker:SetAttribute("Radius", info.Radius or 0)
+	marker:SetAttribute("Kind", info.Kind)
 	marker.Parent = markersFolder
 end
 
