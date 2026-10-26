@@ -354,6 +354,8 @@ local function buildPlaceholderMerchant(): Model
 	local model = Players:CreateHumanoidModelFromDescription(description, Enum.HumanoidRigType.R6)
 
 	local highlight = Instance.new("Highlight")
+	-- Walls hide it, so the glow does not give a position away across the map.
+	highlight.DepthMode = Enum.HighlightDepthMode.Occluded
 	highlight.FillColor = color
 	highlight.FillTransparency = 0.85
 	highlight.OutlineColor = color

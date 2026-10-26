@@ -1,9 +1,9 @@
 --!strict
 -- SPDX-License-Identifier: MIT
 --
--- The minimap, toggled with M. It sits in the top-right corner, above the INDEX list,
--- and a button moves it to the middle of the screen at a larger size and back. It
--- turns with the camera, so the view direction is always up. The wheel zooms it while
+-- The minimap. It is always on screen with the rest of the HUD, in the top-right corner
+-- above the INDEX list. M or its button moves it to the middle of the screen at a larger
+-- size and back. It turns with the camera, so the view direction is always up. The wheel zooms it while
 -- the mouse is over it, a drag pans it, and it drifts back to the player a few seconds
 -- after the last drag.
 --
@@ -28,7 +28,7 @@ local SpireConfig = require(ReplicatedStorage.SpireSystem.SpireConfig)
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
-local toggleKey = Enum.KeyCode.M
+local expandKey = Enum.KeyCode.M
 -- The docked size and corner match the INDEX list, which moves down under the map.
 local dockedSize = 250
 local dockedMargin = 20
@@ -589,7 +589,6 @@ local function addEventMarker(source: Instance)
 	end)
 end
 
-local wantOpen = false
 local expanded = false
 local zoom = defaultZoom
 -- The pan, in canvas pixels away from the player.
@@ -679,7 +678,7 @@ local function isHudShown(): boolean
 end
 
 local function refreshVisible()
-	local shown = wantOpen and isHudShown()
+	local shown = isHudShown()
 	if shown and not frame.Visible then
 		applyZoom()
 	end
@@ -758,13 +757,9 @@ local function update(dt: number)
 	mapCanvas.Position = UDim2.fromOffset(-center.X, -center.Y)
 end
 
-local function toggleMap()
-	wantOpen = not wantOpen
-	if not wantOpen then
-		dragging = false
-		restoreCameraZoom()
-	end
-	refreshVisible()
+local function toggleExpanded()
+	expanded = not expanded
+	placeFrame()
 end
 
 task.spawn(loadRelief)
@@ -787,10 +782,7 @@ eventMarkersFolder.ChildRemoved:Connect(function(source)
 	end
 end)
 
-expandButton.MouseButton1Click:Connect(function()
-	expanded = not expanded
-	placeFrame()
-end)
+expandButton.MouseButton1Click:Connect(toggleExpanded)
 
 frame.MouseEnter:Connect(lockCameraZoom)
 frame.MouseLeave:Connect(restoreCameraZoom)
@@ -849,8 +841,8 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	if gameProcessed then
 		return
 	end
-	if input.KeyCode == toggleKey then
-		toggleMap()
+	if input.KeyCode == expandKey then
+		toggleExpanded()
 	elseif input.KeyCode == Enum.KeyCode.Escape and expanded then
 		expanded = false
 		placeFrame()
@@ -860,6 +852,14 @@ end)
 task.spawn(function()
 	local liturgyGui = playerGui:WaitForChild("LiturgyDisplay") :: ScreenGui
 	liturgyGui:GetPropertyChangedSignal("Enabled"):Connect(refreshVisible)
+	refreshVisible()
+end)
+
+-- The INDEX list may be built after this script runs, so place it once it exists.
+task.spawn(function()
+	local leaderboard = playerGui:WaitForChild("ReplicantLeaderboard")
+	leaderboard:WaitForChild("Container")
+	placeIndexList()
 end)
 
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()

@@ -66,8 +66,6 @@ end
 
 local playerM2Debounces = {}
 
-local aerial = false
-
 -- M2.ServerCheck() - run the Shackles M2
 -- @plr: the player who pressed M2
 --
@@ -105,9 +103,10 @@ function module.ServerCheck(plr)
 		return
 	end
 
-	if char.Humanoid:GetState() == Enum.HumanoidStateType.Freefall then
-		aerial = true
-	end
+	-- Both are per swing: a script-level value would carry over to the next swing and
+	-- to other players, and halving it each time wore the M2 down to no damage.
+	local aerial = char.Humanoid:GetState() == Enum.HumanoidStateType.Freefall
+	local damage = if aerial then dmg / 2 else dmg
 
 	if aerial then
 		local effect1 = game.ReplicatedStorage.assets.FX.fists.partic:Clone()
@@ -120,7 +119,6 @@ function module.ServerCheck(plr)
 			game:GetService("Debris"):AddItem(effect1, 0.2)
 			game:GetService("Debris"):AddItem(effect2, 0.2)
 		end)
-		dmg /= 2
 	else
 		local effect1 = game.ReplicatedStorage.assets.FX.fists.partic:Clone()
 		local effect2 = game.ReplicatedStorage.assets.FX.fists.paricle:Clone()
@@ -381,14 +379,14 @@ function module.ServerCheck(plr)
 					end
 
 					local dmgModule = require(game.ServerScriptService.modules.damageCalculator)
-					dmgModule.CalculateDamage(char, targetChar, dmg, extraDmg, false, "Weapon")
+					dmgModule.CalculateDamage(char, targetChar, damage, extraDmg, false, "Weapon")
 					didHit = true
 
 					if targetChar.Humanoid.Health > 0 and targetChar.Humanoid.MaxHealth < 10000 then
 						DataManager.AddWeaponXP(
 							game.Players:GetPlayerFromCharacter(char),
 							"Fists",
-							(dmg + extraDmg) / 2
+							(damage + extraDmg) / 2
 						)
 					end
 
@@ -483,9 +481,9 @@ function module.ServerCheck(plr)
 						targetHRP = targetHRP,
 						guardbreak = guardBreak,
 						attackClass = "M2",
-						dmg = dmg,
+						dmg = damage,
 					})
-					local extra = verdict.chipDamage - dmg
+					local extra = verdict.chipDamage - damage
 
 					if verdict.outcome == "GuardBreak" then
 						AnimationHandler.StopAnim(targetChar, "", "rbxassetid://96311777205911")
@@ -497,7 +495,7 @@ function module.ServerCheck(plr)
 							dmgModule.CalculateDamage(
 								char,
 								targetChar,
-								dmg,
+								damage,
 								verdict.knockback,
 								false,
 								"Weapon"
@@ -564,7 +562,6 @@ function module.ServerCheck(plr)
 
 	task.delay(hitboxDuration, function()
 		Hitbox:Destroy()
-		aerial = false
 
 		-- On a hit the player can cancel into M1, E, a skill, or a dash. The M2 cooldown
 		-- still blocks M2 into M2.

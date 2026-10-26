@@ -108,11 +108,11 @@ module.Armors = {
 		Cost = 1000,
 	},
 
-	-- The Void set. TODO: Replace the placeholder clothing, borrowed from other armors.
+	-- The Void set. Voidtouched wears the Elven outfit, which is not for sale.
 	["Voidtouched"] = {
 		DisplayName = "Voidtouched",
-		ShirtID = "rbxassetid://5268607204",
-		PantsID = "rbxassetid://5268608766",
+		ShirtID = "rbxassetid://135586256426680",
+		PantsID = "rbxassetid://82544693774259",
 		HPBuff = 1.2,
 		DefBuff = 1,
 		DmgBuff = 1.1,
@@ -120,8 +120,8 @@ module.Armors = {
 	},
 	["Riftwalker"] = {
 		DisplayName = "Riftwalker",
-		ShirtID = "rbxassetid://15138979170",
-		PantsID = "rbxassetid://14874807332",
+		ShirtID = "rbxassetid://12580855503",
+		PantsID = "rbxassetid://127063680664810",
 		HPBuff = 1.3,
 		DefBuff = 0.95,
 		DmgBuff = 1.2,
@@ -129,8 +129,8 @@ module.Armors = {
 	},
 	["Hollow Sovereign"] = {
 		DisplayName = "Hollow Sovereign",
-		ShirtID = "rbxassetid://77566422527202",
-		PantsID = "rbxassetid://111001964653567",
+		ShirtID = "rbxassetid://12580855503",
+		PantsID = "rbxassetid://12580857207",
 		HPBuff = 1.45,
 		DefBuff = 0.9,
 		DmgBuff = 1.3,

@@ -180,6 +180,8 @@ end
 
 local function addVoidHighlight(model: Instance)
 	local highlight = Instance.new("Highlight")
+	-- Walls hide it, so the glow does not give a position away across the map.
+	highlight.DepthMode = Enum.HighlightDepthMode.Occluded
 	highlight.Name = "Voidtouched"
 	highlight.FillColor = Config.Color
 	highlight.FillTransparency = 0.75
@@ -323,6 +325,8 @@ local function setBearer(player: Player)
 	cache.carried = carried
 
 	local highlight = Instance.new("Highlight")
+	-- Walls hide it, so the glow does not give a position away across the map.
+	highlight.DepthMode = Enum.HighlightDepthMode.Occluded
 	highlight.Name = "RiftBearerHighlight"
 	highlight.FillColor = Config.Color
 	highlight.FillTransparency = 0.8

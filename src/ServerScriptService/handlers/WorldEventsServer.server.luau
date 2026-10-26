@@ -9,18 +9,15 @@ local WorldEvents = require(ServerScriptService.modules.WorldEvents)
 
 local announcements = {
 	Night = {
-		Title = "Night Falls",
-		Body = "Other things walk the roads after dark.",
+		Title = "Night has fallen.",
 		Accent = Color3.fromRGB(140, 160, 210),
 	},
 	FullMoon = {
 		Title = "The Full Moon Rises",
-		Body = "Void Shards run thick tonight.",
 		Accent = Color3.fromRGB(215, 220, 255),
 	},
 	Day = {
-		Title = "Dawn",
-		Body = "The light returns.",
+		Title = "Dawn has come.",
 		Accent = Color3.fromRGB(200, 180, 120),
 	},
 }
