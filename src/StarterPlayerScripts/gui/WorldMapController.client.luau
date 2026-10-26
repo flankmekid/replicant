@@ -1,15 +1,17 @@
 --!strict
 -- SPDX-License-Identifier: MIT
 --
--- The world map panel, on the right of the Journal. It opens and closes with the
--- Journal and the Titles panel: J, the book button, and the Journal's close button. The
--- map is always zoomed in, opens centered on the player, and follows them until the
--- player drags or scrolls it.
+-- The minimap, toggled with M. It sits in the top-right corner, above the INDEX list,
+-- and a button moves it to the middle of the screen at a larger size and back. It
+-- turns with the camera, so the view direction is always up. The wheel zooms it while
+-- the mouse is over it, a drag pans it, and it drifts back to the player a few seconds
+-- after the last drag.
 --
--- The map is drawn, not an image, so it stays sharp. From the bottom up: the relief
--- that WorldMapBaker bakes on the server, the zone names from workspace.Locations and
--- ZoneConfig, the spires, the world event markers, and a marker with a facing arrow
--- for the local character. MapTransform sets the layout, with north to the right.
+-- The map is drawn, not an image, so it stays sharp at any zoom. From the bottom up:
+-- the relief that WorldMapBaker bakes on the server, the zone names from
+-- workspace.Locations and ZoneConfig, the spires, the world event markers, and a marker
+-- with a facing arrow for the local character. MapTransform sets the base layout, and
+-- the whole map turns inside a CanvasGroup, which clips turned content.
 
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
@@ -25,15 +27,29 @@ local SpireConfig = require(ReplicatedStorage.SpireSystem.SpireConfig)
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
-local remotes = ReplicatedStorage:WaitForChild("remotes")
 
-local toggleKey = Enum.KeyCode.J
--- How many studs of the world the panel shows across.
-local visibleStuds = 2400
-local markerSizePx = 16
-local eventMarkerSizePx = 14
+local toggleKey = Enum.KeyCode.M
+-- The docked size and corner match the INDEX list, which moves down under the map.
+local dockedSize = 250
+local dockedMargin = 20
+local indexGap = 12
+-- The expanded map takes this share of the shorter side of the screen.
+local expandedShare = 0.8
+local moveTime = 0.25
 
--- The colors of the Titles panel, so the three panels match.
+-- The zoom, in studs per pixel.
+local defaultZoom = 5
+local minZoom = 1.5
+local maxZoom = 16
+local zoomStep = 0.15
+-- After a drag, the view waits this long and then drifts back to the player.
+local snapBackDelay = 3
+local snapBackRate = 6
+
+local markerSizePx = 14
+local eventMarkerSizePx = 12
+
+-- The colors of the Journal, so the map matches.
 local C = {
 	bg = Color3.fromRGB(14, 12, 10),
 	panel = Color3.fromRGB(22, 18, 14),
@@ -42,9 +58,6 @@ local C = {
 	white = Color3.fromRGB(230, 218, 195),
 	gold = Color3.fromRGB(200, 180, 120),
 }
-
-local fadeIn = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-local fadeOut = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 
 -- The relief bands from WorldMapBaker: "0" is open air, "w" is water, and "1" to "8"
 -- go from the lowest ground to the highest. The walkable valleys (3 and 4) are the
@@ -72,106 +85,60 @@ for band = 1, 8 do
 end
 
 local gui = Instance.new("ScreenGui")
-gui.Name = "WorldMapGui"
+gui.Name = "MinimapGui"
 gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.DisplayOrder = 2
 gui.Parent = playerGui
 
-local panel = Instance.new("CanvasGroup")
-panel.Name = "Panel"
-panel.AnchorPoint = Vector2.new(1, 0)
-panel.Position = UDim2.fromScale(0.985, 0.251)
-panel.Size = UDim2.fromScale(0.265, 0.36)
-panel.BackgroundColor3 = C.bg
-panel.BackgroundTransparency = 0.35
-panel.BorderSizePixel = 0
-panel.Visible = false
-panel.Parent = gui
+local frame = Instance.new("Frame")
+frame.Name = "Minimap"
+frame.AnchorPoint = Vector2.new(1, 0)
+frame.Position = UDim2.new(1, -dockedMargin, 0, dockedMargin)
+frame.Size = UDim2.fromOffset(dockedSize, dockedSize)
+frame.BackgroundColor3 = C.bg
+frame.BackgroundTransparency = 0.35
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Visible = false
+frame.Parent = gui
 
-local panelCorner = Instance.new("UICorner")
-panelCorner.CornerRadius = UDim.new(0, 8)
-panelCorner.Parent = panel
+local frameCorner = Instance.new("UICorner")
+frameCorner.CornerRadius = UDim.new(0, 8)
+frameCorner.Parent = frame
 
-local panelStroke = Instance.new("UIStroke")
-panelStroke.Color = C.border
-panelStroke.Thickness = 1
-panelStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-panelStroke.Parent = panel
+local frameStroke = Instance.new("UIStroke")
+frameStroke.Color = C.border
+frameStroke.Thickness = 1
+frameStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+frameStroke.Parent = frame
 
-local header = Instance.new("Frame")
-header.Name = "Header"
-header.Size = UDim2.new(1, 0, 0, 48)
-header.BackgroundColor3 = C.panel
-header.BackgroundTransparency = 0.05
-header.BorderSizePixel = 0
-header.Parent = panel
+local view = Instance.new("CanvasGroup")
+view.Name = "View"
+view.Position = UDim2.fromOffset(6, 6)
+view.Size = UDim2.new(1, -12, 1, -12)
+view.BackgroundColor3 = reliefColors["0"]
+view.BorderSizePixel = 0
+view.Parent = frame
 
-local headerCorner = Instance.new("UICorner")
-headerCorner.CornerRadius = UDim.new(0, 8)
-headerCorner.Parent = header
+local viewCorner = Instance.new("UICorner")
+viewCorner.CornerRadius = UDim.new(0, 6)
+viewCorner.Parent = view
 
-local headerMask = Instance.new("Frame")
-headerMask.Size = UDim2.new(1, 0, 0, 10)
-headerMask.Position = UDim2.new(0, 0, 1, -10)
-headerMask.BackgroundColor3 = C.panel
-headerMask.BackgroundTransparency = 0.05
-headerMask.BorderSizePixel = 0
-headerMask.Parent = header
-
-local titleLbl = Instance.new("TextLabel")
-titleLbl.Size = UDim2.fromScale(1, 1)
-titleLbl.BackgroundTransparency = 1
-titleLbl.Text = "MAP"
-titleLbl.Font = Enum.Font.Fondamento
-titleLbl.TextSize = 25
-titleLbl.TextColor3 = Color3.fromRGB(167, 167, 167)
-titleLbl.Parent = header
-
-local headerDiv = Instance.new("Frame")
-headerDiv.Size = UDim2.new(1, -24, 0, 1)
-headerDiv.Position = UDim2.fromOffset(12, 48)
-headerDiv.BackgroundColor3 = C.border
-headerDiv.BackgroundTransparency = 0.5
-headerDiv.BorderSizePixel = 0
-headerDiv.Parent = panel
-
--- A ScrollingFrame, so the wheel and the scroll bars move the map. A mouse drag moves it
--- too (see the input handlers).
-local viewport = Instance.new("ScrollingFrame")
-viewport.Name = "Viewport"
-viewport.Position = UDim2.fromOffset(12, 56)
-viewport.Size = UDim2.new(1, -24, 1, -88)
-viewport.BackgroundColor3 = reliefColors["0"]
-viewport.BorderSizePixel = 0
-viewport.ScrollingDirection = Enum.ScrollingDirection.XY
-viewport.ElasticBehavior = Enum.ElasticBehavior.Never
-viewport.ScrollBarThickness = 2
-viewport.ScrollBarImageColor3 = C.gold
-viewport.Parent = panel
-
-local viewportCorner = Instance.new("UICorner")
-viewportCorner.CornerRadius = UDim.new(0, 5)
-viewportCorner.Parent = viewport
-
-local footer = Instance.new("TextLabel")
-footer.Name = "Footer"
-footer.AnchorPoint = Vector2.new(0, 1)
-footer.Position = UDim2.new(0, 12, 1, -6)
-footer.Size = UDim2.new(1, -24, 0, 20)
-footer.BackgroundTransparency = 1
-footer.Font = Enum.Font.Fondamento
-footer.TextSize = 16
-footer.TextColor3 = C.muted
-footer.TextXAlignment = Enum.TextXAlignment.Left
-footer.Text = "Drag or scroll to look around."
-footer.Parent = panel
+-- A zero-size frame at the middle of the view. The map turns around it.
+local pivot = Instance.new("Frame")
+pivot.Name = "Pivot"
+pivot.AnchorPoint = Vector2.new(0.5, 0.5)
+pivot.Position = UDim2.fromScale(0.5, 0.5)
+pivot.Size = UDim2.fromOffset(0, 0)
+pivot.BackgroundTransparency = 1
+pivot.Parent = view
 
 local mapCanvas = Instance.new("Frame")
 mapCanvas.Name = "MapCanvas"
 mapCanvas.BackgroundColor3 = reliefColors["0"]
 mapCanvas.BorderSizePixel = 0
-mapCanvas.Parent = viewport
+mapCanvas.Parent = pivot
 
 local reliefLayer = Instance.new("Frame")
 reliefLayer.Name = "ReliefLayer"
@@ -234,6 +201,58 @@ pointer.BackgroundColor3 = Color3.fromRGB(140, 205, 255)
 pointer.BorderSizePixel = 0
 pointer.ZIndex = 4
 pointer.Parent = facingArrow
+
+-- The N on the rim shows where north is as the map turns.
+local northLabel = Instance.new("TextLabel")
+northLabel.Name = "North"
+northLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+northLabel.Size = UDim2.fromOffset(18, 18)
+northLabel.BackgroundTransparency = 1
+northLabel.Font = Enum.Font.Fondamento
+northLabel.TextSize = 18
+northLabel.TextColor3 = C.gold
+northLabel.TextStrokeTransparency = 0.2
+northLabel.Text = "N"
+northLabel.ZIndex = 6
+northLabel.Parent = frame
+
+-- The expand button. Its icon is a small outlined square that grows when expanded.
+local expandButton = Instance.new("TextButton")
+expandButton.Name = "Expand"
+expandButton.Position = UDim2.fromOffset(10, 10)
+expandButton.Size = UDim2.fromOffset(24, 24)
+expandButton.BackgroundColor3 = C.panel
+expandButton.BackgroundTransparency = 0.15
+expandButton.AutoButtonColor = false
+expandButton.Text = ""
+expandButton.ZIndex = 7
+expandButton.Parent = frame
+
+local expandCorner = Instance.new("UICorner")
+expandCorner.CornerRadius = UDim.new(0, 4)
+expandCorner.Parent = expandButton
+
+local expandStroke = Instance.new("UIStroke")
+expandStroke.Color = C.border
+expandStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+expandStroke.Parent = expandButton
+
+local expandIcon = Instance.new("Frame")
+expandIcon.Name = "Icon"
+expandIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+expandIcon.Position = UDim2.fromScale(0.5, 0.5)
+expandIcon.Size = UDim2.fromScale(0.4, 0.4)
+expandIcon.BackgroundTransparency = 1
+expandIcon.ZIndex = 7
+expandIcon.Parent = expandButton
+
+local expandIconStroke = Instance.new("UIStroke")
+expandIconStroke.Color = C.gold
+expandIconStroke.Thickness = 1.5
+expandIconStroke.Parent = expandIcon
+
+-- Labels on the map turn back against the map every frame, so they stay upright.
+local uprightLabels: { GuiObject } = {}
 
 local function toScale(worldX: number, worldZ: number): UDim2
 	local u, v = MapTransform.worldToNormalized(worldX, worldZ)
@@ -393,6 +412,7 @@ local function buildZones()
 		label.Text = string.upper(zone and zone.title or zoneName)
 		label.ZIndex = 4
 		label.Parent = zoneLayer
+		table.insert(uprightLabels, label)
 		table.insert(zoneLabels, { label = label, area = c.area })
 	end
 	table.sort(zoneLabels, function(a, b)
@@ -476,6 +496,7 @@ local function buildSpires()
 		label.Text = spire.Name
 		label.ZIndex = 3
 		label.Parent = holder
+		table.insert(uprightLabels, label)
 	end
 end
 
@@ -484,19 +505,19 @@ end
 local eventMarkersFolder = ReplicatedStorage:WaitForChild("WorldEvents"):WaitForChild("Markers")
 local eventMarkerFrames: { [Instance]: Frame } = {}
 
-local function updateEventMarker(source: Instance, frame: Frame)
+local function updateEventMarker(source: Instance, markerFrame: Frame)
 	local x = source:GetAttribute("X") or 0
 	local z = source:GetAttribute("Z") or 0
 	local radius = source:GetAttribute("Radius") or 0
 	local color = source:GetAttribute("Color") or C.gold
 
 	local u, v = MapTransform.worldToNormalized(x, z)
-	frame.Position = UDim2.fromScale(u, v)
-	frame.Visible = MapTransform.isOnMap(u, v)
+	markerFrame.Position = UDim2.fromScale(u, v)
+	markerFrame.Visible = MapTransform.isOnMap(u, v)
 
-	local dot = frame:FindFirstChild("Dot") :: Frame
-	local area = frame:FindFirstChild("Area") :: Frame
-	local label = frame:FindFirstChild("Label") :: TextLabel
+	local dot = markerFrame:FindFirstChild("Dot") :: Frame
+	local area = markerFrame:FindFirstChild("Area") :: Frame
+	local label = markerFrame:FindFirstChild("Label") :: TextLabel
 	dot.BackgroundColor3 = color
 	label.Text = source:GetAttribute("Title") or ""
 	label.TextColor3 = color
@@ -514,13 +535,13 @@ end
 local function addEventMarker(source: Instance)
 	-- The holder is as large as the map and centered on the marker, so a scale size on
 	-- the area is a share of the map.
-	local frame = Instance.new("Frame")
-	frame.Name = "EventMarker_" .. source.Name
-	frame.AnchorPoint = Vector2.new(0.5, 0.5)
-	frame.Size = UDim2.fromScale(1, 1)
-	frame.BackgroundTransparency = 1
-	frame.ZIndex = 3
-	frame.Parent = markerLayer
+	local markerFrame = Instance.new("Frame")
+	markerFrame.Name = "EventMarker_" .. source.Name
+	markerFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+	markerFrame.Size = UDim2.fromScale(1, 1)
+	markerFrame.BackgroundTransparency = 1
+	markerFrame.ZIndex = 3
+	markerFrame.Parent = markerLayer
 
 	local area = Instance.new("Frame")
 	area.Name = "Area"
@@ -529,7 +550,7 @@ local function addEventMarker(source: Instance)
 	area.BackgroundTransparency = 0.75
 	area.BorderSizePixel = 0
 	area.ZIndex = 2
-	area.Parent = frame
+	area.Parent = markerFrame
 	local areaCorner = Instance.new("UICorner")
 	areaCorner.CornerRadius = UDim.new(1, 0)
 	areaCorner.Parent = area
@@ -542,7 +563,7 @@ local function addEventMarker(source: Instance)
 	dot.Rotation = 45
 	dot.BorderSizePixel = 0
 	dot.ZIndex = 3
-	dot.Parent = frame
+	dot.Parent = markerFrame
 	local dotStroke = Instance.new("UIStroke")
 	dotStroke.Color = Color3.fromRGB(20, 16, 14)
 	dotStroke.Thickness = 2
@@ -558,24 +579,29 @@ local function addEventMarker(source: Instance)
 	label.TextSize = 16
 	label.TextStrokeTransparency = 0.3
 	label.ZIndex = 3
-	label.Parent = frame
+	label.Parent = markerFrame
+	table.insert(uprightLabels, label)
 
-	eventMarkerFrames[source] = frame
-	updateEventMarker(source, frame)
+	eventMarkerFrames[source] = markerFrame
+	updateEventMarker(source, markerFrame)
 	source.AttributeChanged:Connect(function()
-		updateEventMarker(source, frame)
+		updateEventMarker(source, markerFrame)
 	end)
 end
 
-local isOpen = false
--- While true, the view follows the player. Dragging or scrolling turns it off, and
--- opening the map turns it back on.
-local following = true
+local wantOpen = false
+local expanded = false
+local zoom = defaultZoom
+-- The pan, in canvas pixels away from the player.
+local pan = Vector2.zero
+local lastPanAt = 0
 local dragging = false
 local lastDragPos: Vector2? = nil
--- Set while this script moves the view, so the scroll listener can tell a player's
--- scroll from the follow.
-local movingView = false
+-- The camera angle on the map, clockwise from screen up, in degrees.
+local cameraAngle = 0
+
+local savedMinZoom: number? = nil
+local savedMaxZoom: number? = nil
 
 local function getRootPart(): BasePart?
 	local char = player.Character
@@ -590,85 +616,155 @@ local function getRootPart(): BasePart?
 end
 
 local function canvasSize(): Vector2
-	-- North-south runs across the map, so the Z span sets the width.
+	-- North-south runs across the base layout, so the Z span sets the width.
 	local _, minZ, _, maxZ = MapConfig.getBounds()
-	local width = viewport.AbsoluteSize.X * (maxZ - minZ) / visibleStuds
+	local width = (maxZ - minZ) / zoom
 	return Vector2.new(width, width / MapTransform.getAspect())
 end
 
-local function applyLayout()
+local function applyZoom()
 	local size = canvasSize()
 	mapCanvas.Size = UDim2.fromOffset(size.X, size.Y)
-	viewport.CanvasSize = UDim2.fromOffset(size.X, size.Y)
 	layoutZoneLabels(size)
 end
 
-local function setView(canvasPos: Vector2)
-	movingView = true
-	viewport.CanvasPosition = canvasPos
-	movingView = false
+-- Turns a screen-space vector into canvas space: the map is turned by -cameraAngle.
+local function screenToCanvas(v: Vector2): Vector2
+	local a = math.rad(cameraAngle)
+	local c, s = math.cos(a), math.sin(a)
+	return Vector2.new(v.X * c - v.Y * s, v.X * s + v.Y * c)
 end
 
-local function updatePlayerMarker()
+-- The INDEX list moves down under the docked map, and back when the map closes or
+-- leaves the corner.
+local function placeIndexList()
+	local leaderboard = playerGui:FindFirstChild("ReplicantLeaderboard")
+	local container = leaderboard and leaderboard:FindFirstChild("Container")
+	if not container or not container:IsA("GuiObject") then
+		return
+	end
+	local docked = frame.Visible and not expanded
+	local top = if docked then dockedMargin + dockedSize + indexGap else dockedMargin
+	TweenService:Create(container, TweenInfo.new(moveTime), {
+		Position = UDim2.new(1, -dockedMargin, 0, top),
+	}):Play()
+end
+
+local function placeFrame()
+	local info = TweenInfo.new(moveTime, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+	if expanded then
+		local screen = gui.AbsoluteSize
+		local side = math.floor(math.min(screen.X, screen.Y) * expandedShare)
+		frame.AnchorPoint = Vector2.new(0.5, 0.5)
+		TweenService:Create(frame, info, {
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(side, side),
+		}):Play()
+		expandIcon.Size = UDim2.fromScale(0.6, 0.6)
+	else
+		frame.AnchorPoint = Vector2.new(1, 0)
+		TweenService:Create(frame, info, {
+			Position = UDim2.new(1, -dockedMargin, 0, dockedMargin),
+			Size = UDim2.fromOffset(dockedSize, dockedSize),
+		}):Play()
+		expandIcon.Size = UDim2.fromScale(0.4, 0.4)
+	end
+	placeIndexList()
+end
+
+-- The main menu hides the HUD, and the map with it.
+local function isHudShown(): boolean
+	local liturgyGui = playerGui:FindFirstChild("LiturgyDisplay")
+	return liturgyGui == nil or (liturgyGui :: ScreenGui).Enabled
+end
+
+local function refreshVisible()
+	local shown = wantOpen and isHudShown()
+	if shown and not frame.Visible then
+		applyZoom()
+	end
+	frame.Visible = shown
+	placeIndexList()
+end
+
+-- The wheel zooms the map while the mouse is over it, so the camera must not zoom too.
+local function lockCameraZoom()
+	if savedMinZoom then
+		return
+	end
+	savedMinZoom = player.CameraMinZoomDistance
+	savedMaxZoom = player.CameraMaxZoomDistance
+	local current = player.CameraMaxZoomDistance
+	local cam = Workspace.CurrentCamera
+	local head = player.Character and player.Character:FindFirstChild("Head")
+	if cam and head and head:IsA("BasePart") then
+		current = (cam.CFrame.Position - head.Position).Magnitude
+	end
+	-- Zoom 0 would force first person.
+	current = math.max(current, 0.5)
+	player.CameraMinZoomDistance = current
+	player.CameraMaxZoomDistance = current
+end
+
+local function restoreCameraZoom()
+	if savedMinZoom then
+		player.CameraMinZoomDistance = savedMinZoom
+	end
+	if savedMaxZoom then
+		player.CameraMaxZoomDistance = savedMaxZoom
+	end
+	savedMinZoom = nil
+	savedMaxZoom = nil
+end
+
+local function update(dt: number)
+	local cam = Workspace.CurrentCamera
+	if cam then
+		local look = cam.CFrame.LookVector
+		local sx, sy = MapTransform.directionToScreen(look.X, look.Z)
+		cameraAngle = math.deg(math.atan2(sx, -sy))
+	end
+	pivot.Rotation = -cameraAngle
+	for _, label in ipairs(uprightLabels) do
+		label.Rotation = cameraAngle
+	end
+
+	-- North is to the right in the base layout, at 90 degrees from screen up.
+	local northAngle = math.rad(90 - cameraAngle)
+	local radius = frame.AbsoluteSize.X / 2 - 14
+	northLabel.Position =
+		UDim2.new(0.5, math.sin(northAngle) * radius, 0.5, -math.cos(northAngle) * radius)
+
+	if not dragging and os.clock() - lastPanAt > snapBackDelay then
+		pan = pan:Lerp(Vector2.zero, math.min(1, dt * snapBackRate))
+	end
+
 	local hrp = getRootPart()
 	if not hrp then
 		playerMarker.Visible = false
 		return
 	end
-
 	local u, v = MapTransform.vectorToNormalized(hrp.Position)
 	local cu, cv = MapTransform.clampNormalized(u, v)
 	playerMarker.Position = UDim2.fromScale(cu, cv)
 	playerMarker.Visible = true
 
-	-- Rotation is clockwise from screen up.
 	local look = hrp.CFrame.LookVector
 	local sx, sy = MapTransform.directionToScreen(look.X, look.Z)
 	facingArrow.Rotation = math.deg(math.atan2(sx, -sy))
 
-	if following then
-		local size = mapCanvas.AbsoluteSize
-		local half = viewport.AbsoluteWindowSize / 2
-		setView(Vector2.new(cu * size.X, cv * size.Y) - half)
-	end
-end
-
-local function openMap()
-	if isOpen then
-		return
-	end
-	isOpen = true
-	following = true
-	applyLayout()
-	panel.GroupTransparency = 1
-	panel.Visible = true
-	-- The canvas gets its size on the next frame, and the follow needs it.
-	task.defer(updatePlayerMarker)
-	TweenService:Create(panel, fadeIn, { GroupTransparency = 0 }):Play()
-end
-
-local function closeMap()
-	if not isOpen then
-		return
-	end
-	isOpen = false
-	dragging = false
-	lastDragPos = nil
-	local out = TweenService:Create(panel, fadeOut, { GroupTransparency = 1 })
-	out:Play()
-	out.Completed:Once(function()
-		if not isOpen then
-			panel.Visible = false
-		end
-	end)
+	local size = mapCanvas.AbsoluteSize
+	local center = Vector2.new(cu * size.X, cv * size.Y) + pan
+	mapCanvas.Position = UDim2.fromOffset(-center.X, -center.Y)
 end
 
 local function toggleMap()
-	if isOpen then
-		closeMap()
-	else
-		openMap()
+	wantOpen = not wantOpen
+	if not wantOpen then
+		dragging = false
+		restoreCameraZoom()
 	end
+	refreshVisible()
 end
 
 task.spawn(loadRelief)
@@ -679,26 +775,27 @@ for _, source in ipairs(eventMarkersFolder:GetChildren()) do
 end
 eventMarkersFolder.ChildAdded:Connect(addEventMarker)
 eventMarkersFolder.ChildRemoved:Connect(function(source)
-	local frame = eventMarkerFrames[source]
-	if frame then
-		frame:Destroy()
+	local markerFrame = eventMarkerFrames[source]
+	if markerFrame then
+		local label = markerFrame:FindFirstChild("Label")
+		local index = label and table.find(uprightLabels, label :: GuiObject)
+		if index then
+			table.remove(uprightLabels, index)
+		end
+		markerFrame:Destroy()
 		eventMarkerFrames[source] = nil
 	end
 end)
 
-viewport:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
-	if not movingView then
-		following = false
-	end
+expandButton.MouseButton1Click:Connect(function()
+	expanded = not expanded
+	placeFrame()
 end)
 
-viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-	if isOpen then
-		applyLayout()
-	end
-end)
+frame.MouseEnter:Connect(lockCameraZoom)
+frame.MouseLeave:Connect(restoreCameraZoom)
 
-viewport.InputBegan:Connect(function(input)
+view.InputBegan:Connect(function(input)
 	if
 		input.UserInputType == Enum.UserInputType.MouseButton1
 		or input.UserInputType == Enum.UserInputType.Touch
@@ -709,19 +806,29 @@ viewport.InputBegan:Connect(function(input)
 end)
 
 UserInputService.InputChanged:Connect(function(input)
-	if not isOpen or not dragging then
+	if not frame.Visible then
 		return
 	end
 	if
-		input.UserInputType == Enum.UserInputType.MouseMovement
-		or input.UserInputType == Enum.UserInputType.Touch
+		dragging
+		and (
+			input.UserInputType == Enum.UserInputType.MouseMovement
+			or input.UserInputType == Enum.UserInputType.Touch
+		)
 	then
 		local p = Vector2.new(input.Position.X, input.Position.Y)
 		if lastDragPos then
-			following = false
-			viewport.CanvasPosition -= p - lastDragPos
+			-- The map follows the cursor, so the view center moves the other way.
+			pan -= screenToCanvas(p - lastDragPos)
+			lastPanAt = os.clock()
 		end
 		lastDragPos = p
+	elseif input.UserInputType == Enum.UserInputType.MouseWheel and savedMinZoom then
+		local oldZoom = zoom
+		zoom = math.clamp(zoom * (1 - input.Position.Z * zoomStep), minZoom, maxZoom)
+		-- Keep the same spot of the world under the view center.
+		pan *= oldZoom / zoom
+		applyZoom()
 	end
 end)
 
@@ -730,6 +837,9 @@ UserInputService.InputEnded:Connect(function(input)
 		input.UserInputType == Enum.UserInputType.MouseButton1
 		or input.UserInputType == Enum.UserInputType.Touch
 	then
+		if dragging then
+			lastPanAt = os.clock()
+		end
 		dragging = false
 		lastDragPos = nil
 	end
@@ -741,24 +851,25 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	end
 	if input.KeyCode == toggleKey then
 		toggleMap()
+	elseif input.KeyCode == Enum.KeyCode.Escape and expanded then
+		expanded = false
+		placeFrame()
 	end
 end)
 
--- The Journal's close button closes this panel too, as it does the Titles panel.
-local closeTitlePanel = remotes:WaitForChild("CloseTitlePanel") :: BindableEvent
-closeTitlePanel.Event:Connect(closeMap)
-
--- The book button by the Liturgy display opens the Journal, and this panel with it.
 task.spawn(function()
-	local liturgyGui = playerGui:WaitForChild("LiturgyDisplay", 20)
-	local bookButton = liturgyGui and liturgyGui:WaitForChild("ImageButton", 20)
-	if bookButton and bookButton:IsA("GuiButton") then
-		bookButton.MouseButton1Click:Connect(toggleMap)
+	local liturgyGui = playerGui:WaitForChild("LiturgyDisplay") :: ScreenGui
+	liturgyGui:GetPropertyChangedSignal("Enabled"):Connect(refreshVisible)
+end)
+
+gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+	if expanded then
+		placeFrame()
 	end
 end)
 
-RunService.RenderStepped:Connect(function()
-	if isOpen then
-		updatePlayerMarker()
+RunService.RenderStepped:Connect(function(dt)
+	if frame.Visible then
+		update(dt)
 	end
 end)

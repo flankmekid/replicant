@@ -1,11 +1,10 @@
 -- SPDX-License-Identifier: MIT
 --
--- The title selector panel: lists the unlocked titles and equips one.
+-- The Titles tab of the Journal: lists the unlocked titles and equips one. JournalTabs
+-- makes the page, and this script fills it and refreshes it each time it shows.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
 local PlayerGui = player:WaitForChild("PlayerGui")
@@ -25,78 +24,31 @@ local C = {
 	white = Color3.fromRGB(230, 218, 195),
 }
 
-local fadeIn = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-local fadeOut = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+local journalFrame = PlayerGui:WaitForChild("QuestGUI"):WaitForChild("JournalFrame")
+local page = journalFrame:WaitForChild("TitlesPage") :: GuiObject
 
-local gui = Instance.new("ScreenGui")
-gui.Name = "TitleSelector"
-gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
-gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-gui.Parent = PlayerGui
-
-local panel = Instance.new("CanvasGroup")
+-- The box matches the Journal's quest list.
+local panel = Instance.new("Frame")
 panel.Name = "Panel"
-panel.AnchorPoint = Vector2.new(0.5, 0.5)
-panel.Position = UDim2.new(0.1, 0, 0.501, 0)
-panel.Size = UDim2.new(0.17, 0, 0.5, 0)
-panel.BackgroundColor3 = C.bg
+panel.Size = UDim2.fromScale(1, 1)
+panel.BackgroundColor3 = C.panel
 panel.BackgroundTransparency = 0.35
 panel.BorderSizePixel = 0
-panel.Visible = false
-panel.Parent = gui
+panel.Parent = page
 
 local panelCorner = Instance.new("UICorner")
 panelCorner.CornerRadius = UDim.new(0, 8)
 panelCorner.Parent = panel
 
 local panelStroke = Instance.new("UIStroke")
-panelStroke.Color = C.border
+panelStroke.Color = Color3.fromRGB(109, 90, 84)
 panelStroke.Thickness = 1
 panelStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 panelStroke.Parent = panel
 
-local header = Instance.new("Frame")
-header.Name = "Header"
-header.Size = UDim2.new(1, 0, 0, 48)
-header.BackgroundColor3 = C.panel
-header.BackgroundTransparency = 0.05
-header.BorderSizePixel = 0
-header.Parent = panel
-
-local headerCorner = Instance.new("UICorner")
-headerCorner.CornerRadius = UDim.new(0, 8)
-headerCorner.Parent = header
-
-local headerMask = Instance.new("Frame")
-headerMask.Size = UDim2.new(1, 0, 0, 10)
-headerMask.Position = UDim2.new(0, 0, 1, -10)
-headerMask.BackgroundColor3 = C.panel
-headerMask.BackgroundTransparency = 0.05
-headerMask.BorderSizePixel = 0
-headerMask.Parent = header
-
-local titleLbl = Instance.new("TextLabel")
-titleLbl.Size = UDim2.new(1, 0, 1, 0)
-titleLbl.BackgroundTransparency = 1
-titleLbl.Text = "TITLES"
-titleLbl.Font = Enum.Font.Fondamento
-titleLbl.TextSize = 25
-titleLbl.TextXAlignment = Enum.TextXAlignment.Center
-titleLbl.Parent = header
-titleLbl.TextColor3 = Color3.fromRGB(167, 167, 167)
-
-local headerDiv = Instance.new("Frame")
-headerDiv.Size = UDim2.new(1, -24, 0, 1)
-headerDiv.Position = UDim2.new(0, 12, 0, 48)
-headerDiv.BackgroundColor3 = C.border
-headerDiv.BackgroundTransparency = 0.5
-headerDiv.BorderSizePixel = 0
-headerDiv.Parent = panel
-
 local currentFrame = Instance.new("Frame")
 currentFrame.Size = UDim2.new(1, -24, 0, 32)
-currentFrame.Position = UDim2.new(0, 12, 0, 56)
+currentFrame.Position = UDim2.fromOffset(12, 12)
 currentFrame.BackgroundColor3 = C.panel
 currentFrame.BackgroundTransparency = 0.3
 currentFrame.BorderSizePixel = 0
@@ -120,8 +72,8 @@ currentLbl.Parent = currentFrame
 
 local scroll = Instance.new("ScrollingFrame")
 scroll.Name = "TitleList"
-scroll.Size = UDim2.new(1, -24, 1, -112)
-scroll.Position = UDim2.new(0, 12, 0, 96)
+scroll.Size = UDim2.new(1, -24, 1, -56)
+scroll.Position = UDim2.fromOffset(12, 50)
 scroll.BackgroundTransparency = 1
 scroll.BorderSizePixel = 0
 scroll.ScrollBarThickness = 3
@@ -152,7 +104,6 @@ emptyLbl.TextXAlignment = Enum.TextXAlignment.Center
 emptyLbl.Visible = false
 emptyLbl.Parent = scroll
 
-local isOpen = false
 local currentTitle = ""
 local titleButtons = {}
 
@@ -317,78 +268,30 @@ local function buildList(unlocked)
 	end
 end
 
-local function openPanel()
-	isOpen = true
+local function isShown(): boolean
+	return journalFrame.Visible and page.Visible
+end
 
+local function refresh()
 	local data = RequestTitles:InvokeServer()
 	if data then
 		currentTitle = data.Current or ""
 		buildList(data.Unlocked or {})
 		updateCurrentLabel()
 	end
-
-	panel.GroupTransparency = 1
-	panel.Visible = true
-	TweenService:Create(panel, fadeIn, { GroupTransparency = 0 }):Play()
 end
 
-local function closePanel()
-	isOpen = false
-	local out = TweenService:Create(panel, fadeOut, { GroupTransparency = 1 })
-	out:Play()
-	out.Completed:Connect(function()
-		panel.Visible = false
-	end)
+local function refreshIfShown()
+	if isShown() then
+		refresh()
+	end
 end
 
--- The journal's close button closes this panel too, through a shared BindableEvent.
-local CloseTitlePanel = remotes:WaitForChild("CloseTitlePanel")
-CloseTitlePanel.Event:Connect(function()
-	if isOpen then
-		closePanel()
-	end
-end)
-
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
-	if gameProcessed then
-		return
-	end
-	if input.KeyCode == Enum.KeyCode.J then
-		if isOpen then
-			closePanel()
-		else
-			openPanel()
-		end
-	end
-end)
-
-task.spawn(function()
-	local masteryGui = PlayerGui:WaitForChild("LiturgyDisplay", 20)
-	if masteryGui then
-		local displayBtn = masteryGui:WaitForChild("ImageButton", 20)
-		if displayBtn then
-			displayBtn.MouseButton1Click:Connect(function()
-				if isOpen then
-					closePanel()
-				else
-					openPanel()
-				end
-			end)
-		end
-	end
-end)
+journalFrame:GetPropertyChangedSignal("Visible"):Connect(refreshIfShown)
+page:GetPropertyChangedSignal("Visible"):Connect(refreshIfShown)
 
 -- The server fires this when a title is granted during the session.
 local TitleUnlocked = remotes:WaitForChild("TitleUnlocked", 5)
 if TitleUnlocked then
-	TitleUnlocked.OnClientEvent:Connect(function(title)
-		if isOpen then
-			local data = RequestTitles:InvokeServer()
-			if data then
-				currentTitle = data.Current or ""
-				buildList(data.Unlocked or {})
-				updateCurrentLabel()
-			end
-		end
-	end)
+	TitleUnlocked.OnClientEvent:Connect(refreshIfShown)
 end
