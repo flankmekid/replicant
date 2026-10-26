@@ -1,7 +1,7 @@
 --!strict
 -- SPDX-License-Identifier: MIT
 --
--- The Void Shard counter above the Liturgy display, and the shards that fly into the
+-- The Void Shard counter between the book button and the Liturgy row, and the shards that fly into the
 -- player when they get some. The icon is a cluster of dark splinters with a purple
 -- edge, drawn from frames, so it needs no image asset. The server sends ShardGain with
 -- where the shards came from (see IchorDrops.Give). Shards from too far away, or with no
@@ -21,7 +21,7 @@ local playerGui = player:WaitForChild("PlayerGui")
 local shardGainRemote = ReplicatedStorage:WaitForChild("VoidShop"):WaitForChild("ShardGain")
 
 local hudFont = Font.new("rbxasset://fonts/families/AccanthisADFStd.json")
-local textColor = Color3.fromRGB(220, 220, 220)
+local textColor = Color3.fromRGB(255, 255, 255)
 local glintColor = Color3.fromRGB(235, 210, 255)
 local shardColor = VoidShardConfig.Color
 local coreColor = VoidShardConfig.CoreColor
@@ -32,67 +32,101 @@ local burstTime = 0.25
 local pullTime = 0.5
 local minBits, maxBits = 3, 12
 
-local gui = Instance.new("ScreenGui")
-gui.Name = "VoidShardHud"
-gui.ResetOnSpawn = false
-gui.Parent = playerGui
+-- The counter can be laid out in Studio: a ScreenGui named VoidShardHud in StarterGui,
+-- with a frame Shards holding the frame Icon (its splinters drawn from frames, each
+-- with a UIStroke edge and a frame named Glint) and the TextLabel Amount. Without one,
+-- the same layout is built here.
+local function build(): ScreenGui
+	local built = Instance.new("ScreenGui")
+	built.Name = "VoidShardHud"
+	built.ResetOnSpawn = false
 
--- One row of the bottom-left stack, above the book button and the Liturgy row of
--- LiturgyDisplay, in the same icon column and at the same row height.
-local frame = Instance.new("Frame")
-frame.Name = "Shards"
-frame.AnchorPoint = Vector2.new(0, 1)
-frame.Position = UDim2.fromScale(0.0065, 0.9205)
-frame.Size = UDim2.fromScale(0.09, 0.0292)
-frame.BackgroundTransparency = 1
-frame.Parent = gui
+	-- The middle row of the bottom-left stack: the book button above, the Liturgy row of
+	-- LiturgyDisplay below, in the same icon column and at the same row height.
+	local row = Instance.new("Frame")
+	row.Name = "Shards"
+	row.AnchorPoint = Vector2.new(0, 1)
+	row.Position = UDim2.fromScale(0.0065, 0.9566)
+	row.Size = UDim2.fromScale(0.09, 0.0292)
+	row.BackgroundTransparency = 1
+	row.Parent = built
 
-local icon = Instance.new("Frame")
-icon.Name = "Icon"
-icon.AnchorPoint = Vector2.new(0.5, 0.5)
-icon.Position = UDim2.fromScale(0.09, 0.5)
-icon.Size = UDim2.fromScale(1, 1)
-icon.SizeConstraint = Enum.SizeConstraint.RelativeYY
-icon.BackgroundTransparency = 1
-icon.Parent = frame
+	local glyph = Instance.new("Frame")
+	glyph.Name = "Icon"
+	glyph.AnchorPoint = Vector2.new(0.5, 0.5)
+	glyph.Position = UDim2.fromScale(0.09, 0.5)
+	glyph.Size = UDim2.fromScale(1, 1)
+	glyph.SizeConstraint = Enum.SizeConstraint.RelativeYY
+	glyph.BackgroundTransparency = 1
+	glyph.Parent = row
 
-local iconScale = Instance.new("UIScale")
+	-- One splinter: a dark diamond with a purple edge and a pale glint near its top.
+	local function makeSplinter(position: UDim2, size: number, rotation: number)
+		local splinter = Instance.new("Frame")
+		splinter.Name = "Splinter"
+		splinter.AnchorPoint = Vector2.new(0.5, 0.5)
+		splinter.Position = position
+		splinter.Size = UDim2.fromScale(size, size)
+		splinter.Rotation = rotation
+		splinter.BackgroundColor3 = coreColor
+		splinter.BorderSizePixel = 0
+		splinter.Parent = glyph
+
+		local edge = Instance.new("UIStroke")
+		edge.Color = shardColor
+		edge.Thickness = 1.5
+		edge.Parent = splinter
+
+		local glint = Instance.new("Frame")
+		glint.Name = "Glint"
+		glint.AnchorPoint = Vector2.new(0.5, 0.5)
+		glint.Position = UDim2.fromScale(0.3, 0.3)
+		glint.Size = UDim2.fromScale(0.28, 0.28)
+		glint.BackgroundColor3 = glintColor
+		glint.BackgroundTransparency = 0.35
+		glint.BorderSizePixel = 0
+		glint.Parent = splinter
+	end
+
+	makeSplinter(UDim2.fromScale(0.5, 0.55), 0.58, 45)
+	makeSplinter(UDim2.fromScale(0.16, 0.74), 0.3, 32)
+	makeSplinter(UDim2.fromScale(0.86, 0.3), 0.32, 58)
+
+	-- The same type as the Liturgy amount below it.
+	local amount = Instance.new("TextLabel")
+	amount.Name = "Amount"
+	amount.Position = UDim2.fromScale(0.22, 0.05)
+	amount.Size = UDim2.fromScale(0.78, 0.9)
+	amount.BackgroundTransparency = 1
+	amount.FontFace = hudFont
+	amount.TextScaled = true
+	amount.TextXAlignment = Enum.TextXAlignment.Left
+	amount.TextColor3 = textColor
+	amount.TextStrokeTransparency = 0.5
+	amount.Text = "0"
+	amount.Parent = row
+
+	built.Parent = playerGui
+	return built
+end
+
+local gui = playerGui:WaitForChild("VoidShardHud", 10) or build()
+local frame = gui:WaitForChild("Shards") :: Frame
+local icon = frame:WaitForChild("Icon") :: Frame
+local amountLabel = frame:WaitForChild("Amount") :: TextLabel
+
+local iconScale = icon:FindFirstChildOfClass("UIScale") or Instance.new("UIScale")
 iconScale.Parent = icon
 
 local edges: { UIStroke } = {}
 local glints: { Frame } = {}
-
--- One splinter: a dark diamond with a purple edge and a pale glint near its top.
-local function makeSplinter(position: UDim2, size: number, rotation: number)
-	local splinter = Instance.new("Frame")
-	splinter.AnchorPoint = Vector2.new(0.5, 0.5)
-	splinter.Position = position
-	splinter.Size = UDim2.fromScale(size, size)
-	splinter.Rotation = rotation
-	splinter.BackgroundColor3 = coreColor
-	splinter.BorderSizePixel = 0
-	splinter.Parent = icon
-
-	local edge = Instance.new("UIStroke")
-	edge.Color = shardColor
-	edge.Thickness = 1.5
-	edge.Parent = splinter
-	table.insert(edges, edge)
-
-	local glint = Instance.new("Frame")
-	glint.AnchorPoint = Vector2.new(0.5, 0.5)
-	glint.Position = UDim2.fromScale(0.3, 0.3)
-	glint.Size = UDim2.fromScale(0.28, 0.28)
-	glint.BackgroundColor3 = glintColor
-	glint.BackgroundTransparency = 0.35
-	glint.BorderSizePixel = 0
-	glint.Parent = splinter
-	table.insert(glints, glint)
+for _, descendant in ipairs(icon:GetDescendants()) do
+	if descendant:IsA("UIStroke") then
+		table.insert(edges, descendant)
+	elseif descendant:IsA("Frame") and descendant.Name == "Glint" then
+		table.insert(glints, descendant)
+	end
 end
-
-makeSplinter(UDim2.fromScale(0.5, 0.55), 0.58, 45)
-makeSplinter(UDim2.fromScale(0.16, 0.74), 0.3, 32)
-makeSplinter(UDim2.fromScale(0.86, 0.3), 0.32, 58)
 
 -- A slow shimmer, so the residue looks alive.
 for i, glint in ipairs(glints) do
@@ -102,18 +136,6 @@ for i, glint in ipairs(glints) do
 		{ BackgroundTransparency = 0.85 }
 	):Play()
 end
-
-local amountLabel = Instance.new("TextLabel")
-amountLabel.Name = "Amount"
-amountLabel.Position = UDim2.fromScale(0.22, 0.05)
-amountLabel.Size = UDim2.fromScale(0.78, 0.9)
-amountLabel.BackgroundTransparency = 1
-amountLabel.FontFace = hudFont
-amountLabel.TextScaled = true
-amountLabel.TextXAlignment = Enum.TextXAlignment.Left
-amountLabel.TextColor3 = textColor
-amountLabel.Text = "0"
-amountLabel.Parent = frame
 
 local function pulse()
 	iconScale.Scale = 1.4

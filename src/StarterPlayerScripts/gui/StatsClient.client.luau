@@ -115,7 +115,8 @@ local function row(list: ScrollingFrame, name: string, value: string)
 	local valueLabel = Instance.new("TextLabel")
 	valueLabel.BackgroundTransparency = 1
 	valueLabel.Position = UDim2.fromScale(0.6, 0)
-	valueLabel.Size = UDim2.fromScale(0.4, 1)
+	-- Clear of the scrollbar, so long values are not cut off at the edge.
+	valueLabel.Size = UDim2.new(0.4, -14, 1, 0)
 	valueLabel.Font = Enum.Font.Merriweather
 	valueLabel.TextSize = 15
 	valueLabel.TextColor3 = C.white
