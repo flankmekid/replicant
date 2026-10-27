@@ -125,6 +125,7 @@ StoryBoss.Register({
 	RiseBody = "Castellan Hadrien still keeps his watch.",
 	FallTitle = "The Watch Is Ended",
 	FallBody = "Bring his sigil to Karu.",
+	Music = "rbxassetid://85131327549558", -- CROW'SCLAW, "Premonition".
 	Dress = dressCastellan,
 	Replay = {
 		Altar = "CastellanAltar",

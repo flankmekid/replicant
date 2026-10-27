@@ -67,6 +67,8 @@ export type Config = {
 	FallBody: string,
 	-- "Void" puts the banner on the ink backing.
 	BannerStyle: string?,
+	-- A sound ID that loops for the players in the fight, over their other music.
+	Music: string?,
 	-- Called with the model after it spawns, for the boss's trappings.
 	Dress: ((Model) -> ())?,
 	-- True when the boss rises only at its altar, even for players at its quest step.
@@ -293,7 +295,19 @@ function StoryBoss.Register(config: Config)
 		return found
 	end
 
+	local function setMusic(players: { Player }, soundId: string?)
+		if not config.Music then
+			return
+		end
+		for _, player in ipairs(players) do
+			if player.Parent then
+				player:SetAttribute("BossMusic", soundId)
+			end
+		end
+	end
+
 	local function endFight()
+		setMusic(fighters, nil)
 		boss = nil
 		fighters = {}
 		riseAllowedAt = os.clock() + riseDelay
@@ -405,6 +419,7 @@ function StoryBoss.Register(config: Config)
 		end
 		spawned.Respawn = nil
 		BossClaims.Claim(spawned.Model, challengers)
+		setMusic(challengers, config.Music)
 		local model = spawned.Model
 		model:SetAttribute("LiturgyWorth", 0)
 		local humanoid = model:FindFirstChildOfClass("Humanoid")

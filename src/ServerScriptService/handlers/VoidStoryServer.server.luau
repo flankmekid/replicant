@@ -218,6 +218,7 @@ StoryBoss.Register({
 	FallTitle = "Caelis Falls",
 	FallBody = "The seal holds. Return to Sidurgu.",
 	BannerStyle = "Void",
+	Music = "rbxassetid://90647256062664", -- CROW'SCLAW, "Excalibur".
 	Dress = function(model)
 		model:SetAttribute("Voidtouched", true)
 		VoidVisuals.Highlight(model, "Voidtouched", 0.55)

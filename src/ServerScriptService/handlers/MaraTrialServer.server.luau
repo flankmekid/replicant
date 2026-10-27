@@ -88,6 +88,7 @@ StoryBoss.Register({
 	RiseBody = "Show me what the lessons were for.",
 	FallTitle = "The Oni Yields",
 	FallBody = "He kneels. The Mara is quiet, for now.",
+	Music = "rbxassetid://87281298315472", -- CROW'SCLAW, "Necro Phantasia".
 	Dress = dressOni,
 	YieldAt = 0.1,
 	Replay = {

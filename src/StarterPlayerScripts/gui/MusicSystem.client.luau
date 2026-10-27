@@ -2,6 +2,10 @@
 --
 -- The music player: menu, zone, and combat playlists with fades, and the play/pause and
 -- skip buttons. The zone comes from a downward raycast against Workspace.Locations.
+--
+-- A boss fight overrides it all: while the server sets the BossMusic attribute on the
+-- local player (StoryBoss does, for each player in the fight), that track loops in place
+-- of the zone and combat music.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -27,6 +31,8 @@ local currentPlaylist = nil
 local isPlaying = true
 local inMainMenu = true
 local inCombat = false
+-- The looping boss track while a boss fight overrides the music, else nil.
+local bossTrack = nil
 
 -- The running volume tween, so a new one can cancel it. Two tweens on Volume fight.
 local activeVolumeTween = nil
@@ -149,7 +155,7 @@ PlayRandomTrackFromFolder = function(folder, isSkip)
 end
 
 local function CheckZone()
-	if inMainMenu or inCombat then
+	if inMainMenu or inCombat or bossTrack then
 		return
 	end
 
@@ -281,6 +287,9 @@ CombatRemote.OnClientEvent:Connect(function(isInCombat, duration)
 
 	inCombat = isInCombat
 
+	if bossTrack then
+		return
+	end
 	if inCombat then
 		PlayRandomTrackFromFolder(CombatFolder)
 	else
@@ -297,6 +306,46 @@ RunService.Heartbeat:Connect(function(dt)
 	end
 end)
 
+-- Starts or ends the boss override when the server changes the BossMusic attribute.
+local function onBossMusic()
+	local soundId = LocalPlayer:GetAttribute("BossMusic")
+	if type(soundId) == "string" and soundId ~= "" then
+		if bossTrack and bossTrack.SoundId == soundId then
+			return
+		end
+		-- A copy of a combat track keeps its volume and sound group.
+		local template = CombatFolder:FindFirstChildWhichIsA("Sound")
+		local track = if template then template:Clone() else Instance.new("Sound")
+		track.Name = "BossTrack"
+		track.SoundId = soundId
+		track.Parent = MusicFolder
+		local oldTrack = bossTrack
+		bossTrack = track
+		currentPlaylist = nil
+		PlayTrack(track)
+		track.Looped = true
+		if oldTrack then
+			task.delay(fadeDuration + 0.5, function()
+				oldTrack:Destroy()
+			end)
+		end
+	elseif bossTrack then
+		local oldTrack = bossTrack
+		bossTrack = nil
+		if inCombat then
+			PlayRandomTrackFromFolder(CombatFolder)
+		else
+			currentZone = nil
+			CheckZone()
+		end
+		task.delay(fadeDuration + 0.5, function()
+			oldTrack:Destroy()
+		end)
+	end
+end
+
+LocalPlayer:GetAttributeChangedSignal("BossMusic"):Connect(onBossMusic)
+
 local function Init()
 	BindMainMenuButton()
 	BindGui()
@@ -304,6 +353,7 @@ local function Init()
 	if inMainMenu then
 		PlayRandomTrackFromFolder(MenuFolder)
 	end
+	onBossMusic()
 end
 
 Init()
