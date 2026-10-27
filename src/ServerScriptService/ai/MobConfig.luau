@@ -478,6 +478,28 @@ do
 	MobConfig.Mobs.Caelis = caelis
 end
 
+-- Castellan Hadrien, the boss of Fort Dusk's second chapter (StoryBoss in
+-- SideStoryServer), in his own model (ServerStorage.Mobs.Castellan). He fights like a
+-- Master Knight who still holds the gate: slower, with a stronger guard. He counts toward
+-- no Knight1 kill and no Master Knight daily, and he drops no Liturgy: the quest pays.
+do
+	local castellan = table.clone(MobConfig.Mobs.MasterKnight)
+	castellan.Health = 600
+	castellan.WalkSpeed = 26
+	castellan.M1Damage = 16
+	castellan.CritDamage = 28
+	castellan.BlockChance = 0.55
+	castellan.BlockMax = 2.2
+	castellan.ParryChance = 0.35
+	castellan.BlockCounterChance = 0.75
+	castellan.LiturgyWorth = 0
+	castellan.QuestId = nil
+	castellan.IchorAmount = { 6, 9 }
+	castellan.XPAmount = 60
+	castellan.NPCHideRange = 400
+	MobConfig.Mobs.Castellan = castellan
+end
+
 -- The Oni in his trial form, for the Trial of the Mara (MaraTrialServer). He fights with
 -- the Shackles: their M1s, M2, and E, Gohadoken, Asura Glide in place of a roll, and
 -- Messatsu. He has no AOE attacks and drops nothing: the trial pays. At half health the
