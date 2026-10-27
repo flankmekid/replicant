@@ -367,9 +367,10 @@ function module.ServerCheck(plr)
 				end
 
 				local function doAttack(extraDmg, knockbackDistance)
-					local direction = (targetHRP.Position - attackerHRP.Position).Unit
+					local direction = targetHRP.Position - attackerHRP.Position
 
-					Helper.ApplyKnockback(targetChar, direction, knockbackDistance, 0.2)
+					-- Like every M2, it pushes along the ground and never lifts.
+					Helper.ApplyFlatKnockback(targetChar, direction, knockbackDistance, 0.2)
 					ragdollManager.Ragdoll(targetChar, 1)
 					StateHandler.SetStun(targetChar, true, 1, 0)
 

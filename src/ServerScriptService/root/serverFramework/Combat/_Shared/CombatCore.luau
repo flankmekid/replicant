@@ -71,11 +71,12 @@ local function computeHitstun(action, weaponName)
 	return math.max(recovery + m1Advantage, m1MinHitstun)
 end
 
--- An M2 that lands while an M1 combo is open is a combo ender. It launches the victim
--- up and away and stuns longer. Combo is 1-indexed, so 2 means at least two M1s.
+-- An M2 that lands while an M1 combo is open is a combo ender. It drives the victim
+-- back along the ground, harder than a plain M2, and stuns longer. No M2 lifts the
+-- victim: only the uppercut does. Combo is 1-indexed, so 2 means at least two M1s.
 local m2FinisherMinCombo = 2
-local m2FinisherLaunchUp = 40
-local m2FinisherLaunchBack = 20
+local m2FinisherPush = 40
+local m2FinisherPushTime = 0.3
 local m2FinisherStun = 1.2
 
 -- The uppercut (slide + M1) lifts the attacker and the victim into a hang, so the
@@ -101,45 +102,6 @@ local function getEquippedTool(plr)
 		return tool.Name
 	end
 	return nil
-end
-
--- A strong upward burst, then a weaker lift that holds the character in the air. back
--- also pushes the character along lookVec, away from the attacker.
-local function floatUp(char, burstUp, hangUp, back, lookVec, window)
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not root then
-		return
-	end
-
-	-- Two launches must not stack their drives.
-	local old = root:FindFirstChild("JuggleForce")
-	if old then
-		old:Destroy()
-	end
-
-	local horizontal = Vector3.new(0, 0, 0)
-	if back and lookVec then
-		local flat = Vector3.new(lookVec.X, 0, lookVec.Z)
-		if flat.Magnitude > 0.01 then
-			horizontal = flat.Unit * back
-		end
-	end
-
-	local BV = Instance.new("BodyVelocity")
-	BV.Name = "JuggleForce"
-	BV.MaxForce = Vector3.new(25000, 25000, 25000)
-	BV.P = 3000
-	BV.Velocity = Vector3.new(horizontal.X, burstUp, horizontal.Z)
-	BV.Parent = root
-
-	-- The weaker lift makes the character float instead of shooting up.
-	task.delay(0.12, function()
-		if BV.Parent then
-			BV.Velocity = Vector3.new(0, hangUp, 0)
-		end
-	end)
-
-	game.Debris:AddItem(BV, window)
 end
 
 -- Holds an HRP at targetPos until the juggle ends. AlignPosition replicates to the
@@ -474,23 +436,17 @@ local function dashEff(char)
 	end
 end
 
--- A combo-ender M2 launches the victim up and back and stuns longer. RunM2 decides this
--- once per swing, and the closure keeps the decision fixed for the whole swing.
+-- A combo-ender M2 drives the victim back harder and stuns longer. RunM2 decides this
+-- once per swing, and the closure keeps the decision fixed for the whole swing. Both
+-- pushes stay on the ground.
 local function makeM2Knockback(isFinisher)
 	return function(char, targetChar, targetHRP, attackerHRP, direction, knockbackDistance)
 		if isFinisher then
 			local lookVec = attackerHRP.CFrame.LookVector
-			floatUp(
-				targetChar,
-				m2FinisherLaunchUp,
-				m2FinisherLaunchUp * 0.4,
-				m2FinisherLaunchBack,
-				lookVec,
-				0.6
-			)
+			Helper.ApplyFlatKnockback(targetChar, lookVec, m2FinisherPush, m2FinisherPushTime)
 			StateHandler.SetStun(targetChar, true, m2FinisherStun, hitstunStunspeed)
 		else
-			Helper.ApplyKnockback(targetChar, direction, knockbackDistance, 0.2)
+			Helper.ApplyFlatKnockback(targetChar, direction, knockbackDistance, 0.2)
 			StateHandler.SetStun(targetChar, true, m2Hitstun, hitstunStunspeed)
 		end
 	end

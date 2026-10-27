@@ -132,6 +132,36 @@ function module.ApplyKnockback(char, direction, strength, duration)
 	game:GetService("Debris"):AddItem(bodyVel, duration or 0.2)
 end
 
+-- helperModule.ApplyFlatKnockback() - push a character along the ground only
+-- @char: the character
+-- @direction: the push direction; its vertical part is ignored
+-- @strength: the speed of the push in studs per second
+-- @duration: the push length in seconds, 0.2 by default
+--
+-- Unlike ApplyKnockback, it puts no force on the vertical axis, so the push never lifts
+-- the character and gravity keeps working on them.
+--
+-- Return: nothing.
+function module.ApplyFlatKnockback(char, direction, strength, duration)
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return
+	end
+	local flat = Vector3.new(direction.X, 0, direction.Z)
+	if flat.Magnitude < 0.01 then
+		return
+	end
+
+	local bodyVel = Instance.new("BodyVelocity")
+	bodyVel.Velocity = flat.Unit * strength
+	bodyVel.MaxForce = Vector3.new(1e5, 0, 1e5)
+	bodyVel.P = 10000
+	bodyVel.Name = "KnockbackForce"
+	bodyVel.Parent = root
+
+	game:GetService("Debris"):AddItem(bodyVel, duration or 0.2)
+end
+
 -- helperModule.RemoveHitboxesByNameForCharacter() - remove a character's named hitboxes
 -- @char: the character that owns the hitboxes
 -- @attackName: the AttackName value to match
