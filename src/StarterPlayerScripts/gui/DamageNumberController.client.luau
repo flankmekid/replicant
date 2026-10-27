@@ -6,12 +6,17 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local DamageNumberRemote = ReplicatedStorage.remotes:WaitForChild("DamageNumber")
+local Settings = require(ReplicatedStorage.modules:WaitForChild("Settings"))
 
 DamageNumberRemote.OnClientEvent:Connect(function(anchorPart, damage)
 	if not anchorPart or not anchorPart.Parent then
 		return
 	end
 	if type(damage) ~= "number" then
+		return
+	end
+	-- The Options menu can turn the numbers off.
+	if not Settings.Get("DamageNumbers") then
 		return
 	end
 

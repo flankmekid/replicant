@@ -1,23 +1,15 @@
 --!strict
 -- SPDX-License-Identifier: MIT
 --
--- The settings of the world map: the map image and the two Workspace marker parts that
--- set the map bounds. MapTransform and the map UI read them. The image ratio (0.888)
--- matches the world ratio, so the map needs no distortion or axis flip.
+-- The settings of the world map: the two Workspace marker parts that set the map
+-- bounds. MapTransform, WorldMapBaker, and the map UI read them.
 
 local Workspace = game:GetService("Workspace")
 
 local MapConfig = {}
 
--- The map image.
-MapConfig.IMAGE_ID = "rbxassetid://83720184302193"
-
--- The pixel size of the image, for aspect-correct UI sizing.
-MapConfig.IMAGE_WIDTH = 888
-MapConfig.IMAGE_HEIGHT = 1000
-
--- The corner marker parts in workspace.worldMap. Min is the top-left of the map
--- (lowest X and Z), and Max is the bottom-right.
+-- The corner marker parts in workspace.worldMap. Min holds the lowest X and Z, and Max
+-- the highest.
 MapConfig.BOUND_FOLDER = "worldMap"
 MapConfig.BOUND_MIN = "MapBound_Min"
 MapConfig.BOUND_MAX = "MapBound_Max"
@@ -52,13 +44,6 @@ function MapConfig.getBounds(): (number, number, number, number)
 	local maxZ = math.max(a.Z, b.Z)
 
 	return minX, minZ, maxX, maxZ
-end
-
--- MapConfig.getImageAspect() - get the aspect ratio of the map image
---
--- Return: the width divided by the height.
-function MapConfig.getImageAspect(): number
-	return MapConfig.IMAGE_WIDTH / MapConfig.IMAGE_HEIGHT
 end
 
 return MapConfig

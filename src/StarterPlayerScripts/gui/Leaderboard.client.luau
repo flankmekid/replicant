@@ -31,6 +31,13 @@ container.Size = UDim2.new(0, 250, 0, 400)
 container.BackgroundTransparency = 1
 container.Parent = screenGui
 
+-- The Options menu can hide the list.
+local Settings = require(game:GetService("ReplicatedStorage").modules:WaitForChild("Settings"))
+container.Visible = Settings.HudVisible("Index")
+Settings.OnHudChanged("Index", function(shown)
+	container.Visible = shown
+end)
+
 local header = Instance.new("TextLabel")
 header.Text = "INDEX:"
 header.Size = UDim2.new(1, 0, 0, 30)

@@ -7,13 +7,18 @@
 
 local C = {}
 
--- The uppercut juggle. The client M1 (the attacker's rise) and CombatCore (the
--- victim's launch) both read it, so they always agree on the apex.
+-- The uppercut juggle. The client M1 (the attacker's hop) and CombatCore (the hold on
+-- both fighters, the refresh, and the spike) both read it.
 C.Uppercut = {
-	RiseHeight = 14, -- Studs that both rise from their own footing.
+	RiseHeight = 14, -- Studs above the attacker's footing where both fighters hang.
 	Offset = 4, -- Studs that the victim is placed ahead of the attacker.
-	HangWindow = 1.2, -- Seconds at the apex.
+	HangWindow = 1.2, -- Seconds the hang lasts after each landed air hit.
 	Responsiveness = 30, -- AlignPosition ease: higher snaps up faster.
+	HopSpeed = 18, -- The attacker's own hop at the uppercut hitbox, before the server confirms.
+	HopLife = 0.12,
+	SpikeSpeed = 90, -- The downward slam of the air combo ender and the air M2.
+	SpikeLife = 0.3,
+	SpikeStun = 1.0,
 }
 
 -- The family field groups weapons that share a moveset, so shared code can ask whether

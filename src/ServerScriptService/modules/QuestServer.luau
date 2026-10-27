@@ -1,25 +1,28 @@
 -- SPDX-License-Identifier: MIT
 --
 -- Owns quests on the server: assignment, progress, completion, rewards, the tracked
--- quest, and the class quest and hybrid skill reconcilers. The reconciler design is
--- in docs/systems-design.md.
+-- quest, the NPC start and turn-in checks, and the class quest and hybrid skill
+-- reconcilers. The reconciler design is in docs/systems-design.md.
 
+local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Players = game:GetService("Players")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local QuestConfig = require(ReplicatedStorage.QuestSystem.QuestConfig)
 local QuestUpdateRemote = ReplicatedStorage.QuestSystem:WaitForChild("QuestUpdate")
 local DataManager = require(ServerScriptService.modules.dataManager)
+local SkillConfig = require(ReplicatedStorage.modules.SkillConfig)
+local IchorDrops = require(ServerScriptService.modules.IchorDrops)
+local LoreService = require(ServerScriptService.modules.LoreService)
+local WorldEvents = require(ServerScriptService.modules.WorldEvents)
 
 local QuestManager = {}
 
--- The Liturgy cost of completing a class quest, by milestone.
-local classQuestLiturgyCost = {
-	[15] = 500,
-	[20] = 750,
-	[25] = 1000,
-}
+-- How far from a quest NPC a player may be when the client asks to start or turn in a
+-- quest there. The dialogue prompts reach about 10 studs; the rest is latency slack.
+local npcRange = 35
+-- The same for a quest site, which the player reaches on foot.
+local siteRange = 20
 
 local function buildPayload(questId, progress)
 	local def = QuestConfig.Quests[questId]
@@ -39,6 +42,21 @@ local function buildActiveList(player)
 		end
 	end
 	return list
+end
+
+-- Sends the tracked quest, or nil when nothing is tracked.
+local function sendTracked(player)
+	local tracked = DataManager.GetTrackedQuest(player)
+	if tracked then
+		local entry = DataManager.GetActiveQuestEntry(player, tracked)
+		QuestUpdateRemote:FireClient(
+			player,
+			"Tracked",
+			buildPayload(tracked, entry and entry.Progress or 0)
+		)
+	else
+		QuestUpdateRemote:FireClient(player, "Tracked", nil)
+	end
 end
 
 -- QuestManager.AssignQuest() - give a player a quest
@@ -75,13 +93,17 @@ function QuestManager.AssignQuest(player, questId)
 		end
 	end
 
-	DataManager.SetActiveQuest(player, questId)
+	-- A daily quest waits out its cooldown after each clear.
+	local readyAt = questData.Cooldowns[questId]
+	if questDef.Cooldown and type(readyAt) == "number" and os.time() < readyAt then
+		return
+	end
 
-	local tracked = DataManager.GetTrackedQuest(player)
+	DataManager.SetActiveQuest(player, questId)
 
 	QuestUpdateRemote:FireClient(player, "New", buildPayload(questId, 0))
 
-	if tracked == questId or DataManager.GetTrackedQuest(player) == questId then
+	if DataManager.GetTrackedQuest(player) == questId then
 		QuestUpdateRemote:FireClient(player, "Tracked", buildPayload(questId, 0))
 	end
 
@@ -133,12 +155,27 @@ function QuestManager.IncrementProgress(player, questId, amount)
 	end
 end
 
+-- The weapon that a quest's XPReward goes to: the one in hand, or else the one in the
+-- backpack.
+local function heldWeapon(player)
+	for _, container in ipairs({ player.Character, player:FindFirstChildOfClass("Backpack") }) do
+		if container then
+			for _, tool in ipairs(container:GetChildren()) do
+				if tool:IsA("Tool") and SkillConfig.WeaponFamily[tool.Name] then
+					return tool.Name
+				end
+			end
+		end
+	end
+	return nil
+end
+
 -- QuestManager.CompleteQuest() - complete an active quest and give its rewards
 -- @player: the player
 -- @questId: the quest ID
 --
--- Class quests above milestone 10 cost Liturgy. If the player cannot pay, the quest
--- stays active. Yields 0.5 seconds before it opens the next quest.
+-- Yields 0.5 seconds before it opens the next quest. A class quest costs nothing here:
+-- the player has already paid the trainer for the skill that completes it.
 --
 -- Return: nothing.
 function QuestManager.CompleteQuest(player, questId)
@@ -151,41 +188,53 @@ function QuestManager.CompleteQuest(player, questId)
 		return
 	end
 
-	if questDef.ClassQuest and questDef.Milestone and questDef.Milestone > 10 then
-		local cost = classQuestLiturgyCost[questDef.Milestone] or 0
-		if cost > 0 then
-			local success = DataManager.RemoveLiturgy(player, cost)
-			if not success then
-				QuestUpdateRemote:FireClient(player, "InsufficientFunds", {
-					Required = cost,
-					QuestId = questId,
-				})
-				return
-			end
-		end
-	end
+	-- Clear the quest before any reward, so a second call in the same frame finds it
+	-- inactive and pays nothing.
+	DataManager.ClearActiveQuest(player, questId, true)
 
 	if questDef.LiturgyReward and questDef.LiturgyReward > 0 then
 		DataManager.AddLiturgy(player, questDef.LiturgyReward)
 	end
-
-	DataManager.ClearActiveQuest(player, questId, true)
-
-	QuestUpdateRemote:FireClient(player, "Complete", { Id = questId })
-
-	local newTracked = DataManager.GetTrackedQuest(player)
-	if newTracked then
-		local entry = DataManager.GetActiveQuestEntry(player, newTracked)
-		QuestUpdateRemote:FireClient(
-			player,
-			"Tracked",
-			buildPayload(newTracked, entry and entry.Progress or 0)
-		)
-	else
-		QuestUpdateRemote:FireClient(player, "Tracked", nil)
+	if questDef.ShardReward and questDef.ShardReward > 0 then
+		IchorDrops.Give(player, questDef.ShardReward, nil)
+	end
+	if questDef.XPReward and questDef.XPReward > 0 then
+		local weapon = heldWeapon(player)
+		if weapon then
+			DataManager.AddWeaponXP(player, weapon, questDef.XPReward)
+		end
+	end
+	if questDef.Cooldown then
+		local questData = DataManager.GetQuestData(player)
+		if questData then
+			questData.Cooldowns[questId] = os.time() + questDef.Cooldown
+		end
 	end
 
+	QuestUpdateRemote:FireClient(player, "Complete", { Id = questId })
+	sendTracked(player)
 	QuestUpdateRemote:FireClient(player, "ListUpdate", buildActiveList(player))
+
+	local rewardItems = questDef.RewardItems or { questDef.RewardItem }
+	if #rewardItems > 0 then
+		local irm = _G.ItemRewardManager
+		if irm then
+			for _, item in ipairs(rewardItems) do
+				irm.GiveReward(player, item)
+			end
+		else
+			warn(`[QuestServer] ItemRewardManager is missing, so {player.Name} got no reward.`)
+		end
+	end
+	for _, loreId in ipairs(questDef.LoreReward or {}) do
+		LoreService.Record(player, loreId, nil)
+	end
+	if questDef.TitleReward then
+		local titleManager = _G.TitleManager
+		if titleManager then
+			titleManager.Grant(player, questDef.TitleReward)
+		end
+	end
 
 	-- Class quests do not chain through NextQuest. The reconciler opens the next earned
 	-- checkpoint.
@@ -199,15 +248,192 @@ function QuestManager.CompleteQuest(player, questId)
 			QuestManager.AssignQuest(player, questDef.NextQuest)
 		end
 	end
+end
 
-	if questDef.RewardItem then
-		local irm = _G.ItemRewardManager
-		if irm then
-			irm.GiveReward(player, questDef.RewardItem)
-		else
-			warn(`[QuestServer] ItemRewardManager is missing, so {player.Name} got no reward.`)
+-- QuestManager.Signal() - report a world event that may advance a quest step
+-- @player: the player it happened to
+-- @event: the event name, such as "RiftCleared", "MerchantTalk", or "Lore:<id>"
+--
+-- A quest lists in StepEvents which event finishes each step, keyed by the progress at
+-- that step, and StepChance can give that step a chance to count. Every active quest of
+-- the player that waits on this event at its current step advances by one.
+--
+-- Return: true if any quest advanced.
+function QuestManager.Signal(player, event)
+	local advanced = {}
+	for _, entry in ipairs(DataManager.GetAllActiveQuests(player)) do
+		local def = QuestConfig.Quests[entry.Id]
+		if def and def.StepEvents and def.StepEvents[entry.Progress] == event then
+			-- StepChance makes a step a drop: only some of the events count.
+			local chance = def.StepChance and def.StepChance[entry.Progress]
+			if not chance or math.random() <= chance then
+				table.insert(advanced, entry.Id)
+			end
 		end
 	end
+	-- Advance after the scan: a completed quest leaves the list being read.
+	for _, questId in ipairs(advanced) do
+		QuestManager.IncrementProgress(player, questId, 1)
+	end
+	return #advanced > 0
+end
+
+-- QuestManager.GetStep() - get the progress of an active quest
+-- @player: the player
+-- @questId: the quest ID
+--
+-- Return: the progress, or nil if the quest is not active.
+function QuestManager.GetStep(player, questId)
+	local entry = DataManager.GetActiveQuestEntry(player, questId)
+	return entry and entry.Progress
+end
+
+-- Finds the Workspace instance at a Giver or TurnIn path and returns its position.
+local function npcPosition(path)
+	local node = workspace
+	for _, name in ipairs(path) do
+		node = node:FindFirstChild(name)
+		if not node then
+			return nil
+		end
+	end
+	local promptPart = node:FindFirstChild("PromptPart")
+	if promptPart and promptPart:IsA("BasePart") then
+		return promptPart.Position
+	elseif node:IsA("BasePart") then
+		return node.Position
+	elseif node:IsA("Model") then
+		return node:GetPivot().Position
+	end
+	return nil
+end
+
+local function isNear(player, path)
+	local position = npcPosition(path)
+	if not position then
+		warn(`[QuestServer] No quest NPC at {table.concat(path, ".")}.`)
+		return false
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	return root ~= nil and (root.Position - position).Magnitude <= npcRange
+end
+
+-- QuestManager.ClientStart() - start a quest that a client's NPC dialogue offered
+-- @player: the player
+-- @questId: the quest ID
+--
+-- Only quests with a Giver start this way, and only near the Giver. Class quests are
+-- never started by a client.
+--
+-- Return: nothing.
+function QuestManager.ClientStart(player, questId)
+	local def = QuestConfig.Quests[questId]
+	if not def or def.ClassQuest or not def.Giver then
+		return
+	end
+	if not isNear(player, def.Giver) then
+		warn(`[QuestServer] {player.Name} tried to start {questId} away from its giver.`)
+		return
+	end
+	QuestManager.AssignQuest(player, questId)
+end
+
+-- QuestManager.ClientComplete() - turn in a quest at the NPC that ends it
+-- @player: the player
+-- @questId: the quest ID
+--
+-- The last step of a TurnIn quest is to talk to the NPC, so every step before it must
+-- be done (progress at MaxProgress - 1), and the player must be near the TurnIn NPC.
+-- Class quests complete on the server when the player buys the skill, so a client
+-- request for one is ignored.
+--
+-- Return: nothing.
+function QuestManager.ClientComplete(player, questId)
+	local def = QuestConfig.Quests[questId]
+	if not def or def.ClassQuest or not def.TurnIn then
+		return
+	end
+	local entry = DataManager.GetActiveQuestEntry(player, questId)
+	if not entry or entry.Progress < def.MaxProgress - 1 then
+		return
+	end
+	if not isNear(player, def.TurnIn) then
+		warn(`[QuestServer] {player.Name} tried to turn in {questId} away from its NPC.`)
+		return
+	end
+	QuestManager.CompleteQuest(player, questId)
+end
+
+-- QuestManager.UseSite() - do a quest's action at a place in the world
+-- @player: the player
+-- @siteId: a key in QuestConfig.Sites
+--
+-- The client shows a site's prompt only while a quest waits on it, but the server checks
+-- again: the player must stand at the site, meet its Night and RequiresItem rules, and
+-- have a quest step waiting on "Site:<id>". A site can grant a lore entry as it is used.
+--
+-- Return: nothing.
+function QuestManager.UseSite(player, siteId)
+	local site = QuestConfig.Sites[siteId]
+	if not site then
+		return
+	end
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local sitePosition = QuestConfig.SitePosition(siteId)
+	if not root or (root.Position - sitePosition).Magnitude > siteRange then
+		return
+	end
+
+	local waiting = false
+	for _, entry in ipairs(DataManager.GetAllActiveQuests(player)) do
+		local def = QuestConfig.Quests[entry.Id]
+		if def and def.StepEvents and def.StepEvents[entry.Progress] == "Site:" .. siteId then
+			waiting = true
+			break
+		end
+	end
+	if not waiting then
+		return
+	end
+
+	if site.Night and not Lighting:GetAttribute("IsNight") then
+		WorldEvents.Announce(
+			site.Object,
+			site.NightHint or "Come back after dark.",
+			nil,
+			{ player }
+		)
+		return
+	end
+	if site.RequiresItem and not DataManager.HasItem(player, site.RequiresItem) then
+		WorldEvents.Announce(site.Object, `You need the {site.RequiresItem}.`, nil, { player })
+		return
+	end
+
+	if site.GrantsLore then
+		LoreService.Record(player, site.GrantsLore, sitePosition)
+	end
+	QuestManager.Signal(player, "Site:" .. siteId)
+end
+
+-- QuestManager.AbandonQuest() - drop an active quest without completing it
+-- @player: the player
+-- @questId: the quest ID
+--
+-- Class quests cannot be abandoned.
+--
+-- Return: nothing.
+function QuestManager.AbandonQuest(player, questId)
+	local def = QuestConfig.Quests[questId]
+	if not def or def.ClassQuest or not DataManager.IsQuestActive(player, questId) then
+		return
+	end
+	DataManager.ClearActiveQuest(player, questId, false)
+	QuestUpdateRemote:FireClient(player, "Abandoned", { Id = questId })
+	sendTracked(player)
+	QuestUpdateRemote:FireClient(player, "ListUpdate", buildActiveList(player))
 end
 
 -- QuestManager.SetTracked() - set the quest a player tracks
@@ -220,38 +446,76 @@ function QuestManager.SetTracked(player, questId)
 		return
 	end
 	DataManager.SetTrackedQuest(player, questId)
-
-	if questId then
-		local entry = DataManager.GetActiveQuestEntry(player, questId)
-		QuestUpdateRemote:FireClient(
-			player,
-			"Tracked",
-			buildPayload(questId, entry and entry.Progress or 0)
-		)
-	else
-		QuestUpdateRemote:FireClient(player, "Tracked", nil)
-	end
+	sendTracked(player)
 end
 
 local classMilestones = { 10, 15, 20, 25 }
+-- The skill slot that the trainer teaches at each milestone after 10.
+local milestoneSlots = { [15] = 1, [20] = 2, [25] = 3 }
 
--- Returns the open class quest of a family, or nil. Only one is open at a time.
-local function getActiveClassQuest(player, family)
-	local entries = DataManager.GetAllActiveQuests(player)
-	for _, entry in ipairs(entries) do
-		local def = QuestConfig.Quests[entry.Id]
-		if def and def.ClassQuest and def.Weapon == family then
-			return entry.Id
+-- Whether the player owns the skill in a slot from any weapon of the family. Branches
+-- share a family, so the Oni's Gohadoken and the Monk's Mantra Palm both count as the
+-- Fists slot 1 lesson.
+local function hasFamilySkill(player, family, slot)
+	for weapon, weaponFamily in pairs(SkillConfig.WeaponFamily) do
+		local skills = SkillConfig.WeaponSkills[weapon]
+		if weaponFamily == family and skills and skills[slot] then
+			if DataManager.HasSpell(player, skills[slot]) then
+				return true
+			end
 		end
 	end
-	return nil
+	return false
 end
 
--- QuestManager.ReconcileClassQuests() - open the next earned class quest of a family
+-- Whether the player has already done what a class quest asks. Milestone 10 asks for a
+-- branch weapon, and the later ones ask for the trainer's skill of that milestone.
+-- Everything here is in the profile, so the answer cannot drift from the save.
+local function milestoneDone(player, family, milestone)
+	if milestone == 10 then
+		if hasFamilySkill(player, family, 1) then
+			return true
+		end
+		for weapon, weaponFamily in pairs(SkillConfig.WeaponFamily) do
+			if
+				weaponFamily == family
+				and weapon ~= family
+				and not SkillConfig.IsHybrid(weapon)
+				and DataManager.HasItem(player, weapon)
+			then
+				return true
+			end
+		end
+		return false
+	end
+	return hasFamilySkill(player, family, milestoneSlots[milestone])
+end
+
+-- Every open class quest of a family, lowest milestone first.
+local function getActiveClassQuests(player, family)
+	local found = {}
+	for _, entry in ipairs(DataManager.GetAllActiveQuests(player)) do
+		local def = QuestConfig.Quests[entry.Id]
+		if def and def.ClassQuest and def.Weapon == family then
+			table.insert(found, { Id = entry.Id, Milestone = def.Milestone or 0 })
+		end
+	end
+	table.sort(found, function(a, b)
+		return a.Milestone < b.Milestone
+	end)
+	return found
+end
+
+-- QuestManager.ReconcileClassQuests() - bring a family's class quest up to date
 -- @player: the player
 -- @family: the weapon family
 --
--- Safe to call any number of times. Does nothing when nothing changed.
+-- Only one class quest per family is open at a time, so extra copies from older saves
+-- are dropped. An open quest whose lesson is already done completes. A checkpoint
+-- that the level has earned and that the player has already done is marked complete
+-- without a popup, so a returning player is not sent to a trainer for a skill they
+-- own. Then the lowest earned checkpoint that is not done opens. Safe to call any
+-- number of times.
 --
 -- Return: nothing.
 function QuestManager.ReconcileClassQuests(player, family)
@@ -264,8 +528,21 @@ function QuestManager.ReconcileClassQuests(player, family)
 		return
 	end
 
-	-- One at a time: the player visits the trainer before the next one unlocks.
-	if getActiveClassQuest(player, family) then
+	local open = getActiveClassQuests(player, family)
+	for i = 2, #open do
+		DataManager.ClearActiveQuest(player, open[i].Id, false)
+	end
+	if #open > 1 then
+		sendTracked(player)
+		QuestUpdateRemote:FireClient(player, "ListUpdate", buildActiveList(player))
+	end
+
+	local current = open[1]
+	if current then
+		if milestoneDone(player, family, current.Milestone) then
+			-- CompleteQuest runs this reconciler again for the next checkpoint.
+			QuestManager.CompleteQuest(player, current.Id)
+		end
 		return
 	end
 
@@ -274,11 +551,16 @@ function QuestManager.ReconcileClassQuests(player, family)
 		return
 	end
 
-	-- The lowest milestone that the level has earned and that is not completed.
 	for _, milestone in ipairs(classMilestones) do
-		if level >= milestone then
-			local questId = "ClassQuest_" .. family .. "_" .. milestone
-			if QuestConfig.Quests[questId] and not table.find(questData.Completed, questId) then
+		local questId = "ClassQuest_" .. family .. "_" .. milestone
+		if
+			level >= milestone
+			and QuestConfig.Quests[questId]
+			and not table.find(questData.Completed, questId)
+		then
+			if milestoneDone(player, family, milestone) then
+				table.insert(questData.Completed, questId)
+			else
 				QuestManager.AssignQuest(player, questId)
 				return
 			end
@@ -293,8 +575,6 @@ end
 --
 -- Return: nothing.
 function QuestManager.ReconcileAllClassQuests(player)
-	local SkillConfig = require(ReplicatedStorage.modules.SkillConfig)
-
 	local seen = {}
 	for _, family in pairs(SkillConfig.WeaponFamily) do
 		if not seen[family] and not SkillConfig.HybridParents[family] then
@@ -314,9 +594,12 @@ end
 --
 -- Return: nothing.
 function QuestManager.ReconcileHybrids(player)
-	local SkillConfig = require(ReplicatedStorage.modules.SkillConfig)
-
 	for hybridName, parents in pairs(SkillConfig.HybridParents) do
+		-- A trainer sells the skills of this hybrid, so they are not given away here.
+		if SkillConfig.TrainerTaughtHybrids[hybridName] then
+			continue
+		end
+
 		-- The lower parent level decides.
 		local lowest = math.huge
 		for _, parentFamily in ipairs(parents) do
@@ -353,8 +636,8 @@ end
 -- QuestManager.RestoreSession() - send a joining player their quests
 -- @player: the player
 --
--- Yields until the profile is loaded. Reconciles class quests first, so a stranded
--- checkpoint is in the list.
+-- Yields until the profile is loaded. Drops quests that no longer exist and
+-- reconciles class quests first, so the list the client gets is clean.
 --
 -- Return: nothing.
 function QuestManager.RestoreSession(player)
@@ -365,29 +648,22 @@ function QuestManager.RestoreSession(player)
 		return
 	end
 
+	-- A quest removed from QuestConfig cannot be shown or finished, so it would sit in
+	-- the save forever.
+	for i = #questData.Active, 1, -1 do
+		local id = questData.Active[i].Id
+		if not QuestConfig.Quests[id] then
+			warn(`[QuestServer] Dropped unknown quest {id} from {player.Name}.`)
+			DataManager.ClearActiveQuest(player, id, false)
+		end
+	end
+
 	-- Reconcile before building the list, so a recovered checkpoint is in it.
 	QuestManager.ReconcileAllClassQuests(player)
 
-	local activeList = buildActiveList(player)
-	if #activeList == 0 then
-		return
-	end
-
-	for _, entry in ipairs(activeList) do
-		QuestUpdateRemote:FireClient(player, "New", buildPayload(entry.Id, entry.Progress))
-		task.wait(0.05)
-	end
-
-	QuestUpdateRemote:FireClient(player, "ListUpdate", activeList)
-	task.wait(0.1)
-
-	local tracked = DataManager.GetTrackedQuest(player)
-	if tracked then
-		local entry = DataManager.GetActiveQuestEntry(player, tracked)
-		if entry then
-			QuestUpdateRemote:FireClient(player, "Tracked", buildPayload(tracked, entry.Progress))
-		end
-	end
+	-- One full list replaces whatever the client had, so nothing is shown twice.
+	QuestUpdateRemote:FireClient(player, "ListUpdate", buildActiveList(player))
+	sendTracked(player)
 end
 
 _G.QuestManager = QuestManager

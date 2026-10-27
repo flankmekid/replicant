@@ -1,6 +1,8 @@
 -- SPDX-License-Identifier: MIT
 --
 -- Every armor: its clothing, its HP, defense, and damage multipliers, and its price.
+-- Cost is in Liturgy. An armor with ShardCost in place of Cost is sold for Void Shards
+-- by the Void Merchant (see VoidShardConfig) and never for Liturgy.
 
 local module = {}
 
@@ -106,6 +108,38 @@ module.Armors = {
 		Cost = 1000,
 	},
 
+	-- The Void set. Voidtouched wears the Elven outfit, which is not for sale.
+	["Voidtouched"] = {
+		DisplayName = "Voidtouched",
+		ShirtID = "rbxassetid://135586256426680",
+		PantsID = "rbxassetid://82544693774259",
+		HPBuff = 1.2,
+		DefBuff = 1,
+		DmgBuff = 1.1,
+		ShardCost = 60,
+	},
+	["Riftwalker"] = {
+		DisplayName = "Riftwalker",
+		-- Clothing IDs are the texture inside a catalog item, not the item: shirt
+		-- 80952312173771 holds 114730261348790, and pants 127063680664810 hold 134525271823086.
+		ShirtID = "rbxassetid://114730261348790",
+		PantsID = "rbxassetid://134525271823086",
+		HPBuff = 1.3,
+		DefBuff = 0.95,
+		DmgBuff = 1.2,
+		ShardCost = 150,
+	},
+	["Hollow Sovereign"] = {
+		DisplayName = "Hollow Sovereign",
+		-- Shirt 12580855503 holds 12580855450, and pants 12580857207 hold 12580857192.
+		ShirtID = "rbxassetid://12580855450",
+		PantsID = "rbxassetid://12580857192",
+		HPBuff = 1.45,
+		DefBuff = 0.9,
+		DmgBuff = 1.3,
+		ShardCost = 350,
+	},
+
 	["Ashen Watcher"] = {
 		DisplayName = "Ashen Watcher",
 		ShirtID = "rbxassetid://15138979170",
@@ -113,7 +147,19 @@ module.Armors = {
 		HPBuff = 1.15,
 		DefBuff = 0.85,
 		DmgBuff = 1.45,
-		Cost = 4500,
+		-- Not sold: it is the reward for the Void storyline (VoidStory4).
+		QuestReward = true,
+	},
+
+	["Asura"] = {
+		DisplayName = "Asura",
+		ShirtID = "rbxassetid://11159412485",
+		PantsID = "rbxassetid://11159414028",
+		HPBuff = 1.2,
+		DefBuff = 0.95,
+		DmgBuff = 1.3,
+		-- Not sold: it is the reward for the Oni's trial (MaraTrial).
+		QuestReward = true,
 	},
 }
 

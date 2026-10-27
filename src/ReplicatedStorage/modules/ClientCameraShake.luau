@@ -20,6 +20,7 @@ if not RunService:IsClient() then
 end
 
 local CameraShaker = require(ReplicatedStorage:WaitForChild("modules"):WaitForChild("CameraShaker"))
+local Settings = require(ReplicatedStorage:WaitForChild("modules"):WaitForChild("Settings"))
 
 local renderPriority = Enum.RenderPriority.Camera.Value + 1
 
@@ -27,7 +28,8 @@ local renderPriority = Enum.RenderPriority.Camera.Value + 1
 local shaker
 local function applyShake(shakeCf)
 	local cam = workspace.CurrentCamera
-	if cam then
+	-- The Options menu can turn shaking off; the shaker still runs, unseen.
+	if cam and Settings.Get("CameraShake") then
 		cam.CFrame = cam.CFrame * shakeCf
 	end
 end

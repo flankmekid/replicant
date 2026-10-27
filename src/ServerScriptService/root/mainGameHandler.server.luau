@@ -755,6 +755,11 @@ buyArmorEvent.OnServerEvent:Connect(function(player, armorName)
 		return
 	end
 
+	-- The Void set has no Liturgy price. Only VoidShopServer sells it.
+	if not armorData.Cost then
+		return
+	end
+
 	if DataManager.RemoveLiturgy(player, armorData.Cost) then
 		if player.Character and player.Character:FindFirstChild("Torso") then
 			local s = Instance.new("Sound")
@@ -951,9 +956,8 @@ end)
 local itemPrices = {
 	-- Free with the Hoss armor, which BuyArmor charges for.
 	["Prayer Beads"] = 0,
-	["Abyssal Helmet"] = 500,
-	-- Black Trench Coat, Lantern, and Void Spire have no vendor. They are granted
-	-- elsewhere.
+	-- Black Trench Coat, Lantern, Void Spire, and Abyssal Helmet have no vendor. They
+	-- are quest rewards; the helmet ends the Void storyline.
 }
 
 buyItemEvent.OnServerEvent:Connect(function(player, itemName, price)
@@ -1037,7 +1041,10 @@ buySpellEvent.OnServerEvent:Connect(function(player, spellName, price)
 	end
 
 	-- The trainer checks the level only on the client, so check it here too.
-	local level = DataManager.GetWeaponLevel(player, family)
+	-- A hybrid has no XP bar of its own, so the lower parent level gates its skills.
+	local level = SkillConfig.GetSkillLevel(function(f)
+		return DataManager.GetWeaponLevel(player, f)
+	end, family)
 	local required = skillSlotLevels[slot]
 	if required and level < required then
 		warn(`[mainGameHandler] {player.Name} needs {family} level {required} for {spellName}.`)
@@ -1054,6 +1061,13 @@ buySpellEvent.OnServerEvent:Connect(function(player, spellName, price)
 		end
 
 		DataManager.UnlockSpell(player, spellName)
+
+		-- Learning the skill is the trainer lesson of its class quest, so the reconciler
+		-- completes the open checkpoint here, on the server. See docs/systems-design.md.
+		local qm = _G.QuestManager
+		if qm then
+			qm.ReconcileClassQuests(player, family)
+		end
 	end
 end)
 

@@ -3,6 +3,10 @@
 -- The quest UI on the client: the objective marker, the tracker, the journal, the class
 -- quest banner, the completion popup, and the availability icons over quest NPCs. It
 -- reacts to the QuestUpdate remote from the server.
+--
+-- It runs once per session (StarterPlayerScripts), not once per character: QuestGUI
+-- does not reset on spawn, so a copy per character left the old copy's quest buttons,
+-- marker, and NPC icons behind on every respawn.
 
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -10,12 +14,14 @@ local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
 
 local QuestUpdateRemote = ReplicatedStorage.QuestSystem:WaitForChild("QuestUpdate")
 local QuestActionRemote = ReplicatedStorage.QuestSystem:WaitForChild("QuestAction")
 local QuestStateRequest = ReplicatedStorage.QuestSystem:WaitForChild("QuestStateRequest")
 local QuestConfig = require(ReplicatedStorage.QuestSystem.QuestConfig)
 local SkillConfig = require(ReplicatedStorage.modules.SkillConfig)
+local Settings = require(ReplicatedStorage.modules:WaitForChild("Settings"))
 
 local Player = Players.LocalPlayer
 local PlayerGui = Player:WaitForChild("PlayerGui")
@@ -26,6 +32,51 @@ local TrackerTitle = TrackerFrame:WaitForChild("QuestTitle")
 local TrackerProgress = TrackerFrame:WaitForChild("QuestProgress")
 local TrackerType = TrackerFrame:WaitForChild("QuestType")
 local MinimiseBtn = TrackerFrame:WaitForChild("MinimiseButton")
+
+-- The tracker sits at the left of the screen, middle height, away from the minimap and
+-- the leaderboard. The step line has its own row and wraps, so a long step stays on
+-- screen. The place's layout was right-aligned at the right edge; this replaces it.
+do
+	TrackerFrame.AnchorPoint = Vector2.new(0, 0.5)
+	TrackerFrame.Position = UDim2.fromScale(0.012, 0.44)
+	TrackerFrame.Size = UDim2.fromScale(0.2, 0.1)
+
+	local function maxSize(label, size)
+		local constraint = label:FindFirstChildOfClass("UITextSizeConstraint")
+			or Instance.new("UITextSizeConstraint")
+		constraint.MaxTextSize = size
+		constraint.Parent = label
+	end
+
+	TrackerTitle.Position = UDim2.fromScale(0.04, 0)
+	TrackerTitle.Size = UDim2.fromScale(0.86, 0.34)
+	TrackerTitle.TextXAlignment = Enum.TextXAlignment.Left
+	TrackerTitle.TextScaled = true
+	TrackerTitle.TextWrapped = true
+	maxSize(TrackerTitle, 26)
+
+	TrackerProgress.Position = UDim2.fromScale(0.04, 0.36)
+	TrackerProgress.Size = UDim2.fromScale(0.94, 0.38)
+	TrackerProgress.TextXAlignment = Enum.TextXAlignment.Left
+	TrackerProgress.TextYAlignment = Enum.TextYAlignment.Top
+	TrackerProgress.TextScaled = true
+	TrackerProgress.TextWrapped = true
+	TrackerProgress.Font = Enum.Font.Merriweather
+	maxSize(TrackerProgress, 16)
+
+	TrackerType.Position = UDim2.fromScale(0.04, 0.76)
+	TrackerType.Size = UDim2.fromScale(0.6, 0.2)
+	TrackerType.TextXAlignment = Enum.TextXAlignment.Left
+	TrackerType.TextSize = 14
+
+	MinimiseBtn.Position = UDim2.fromScale(0.92, 0.02)
+
+	local ink = TrackerFrame:FindFirstChild("ImageLabel")
+	if ink and ink:IsA("ImageLabel") then
+		ink.Position = UDim2.fromScale(-0.08, -0.4)
+		ink.Size = UDim2.fromScale(1.2, 1.8)
+	end
+end
 
 local JournalFrame = GUI:WaitForChild("JournalFrame")
 local QuestListFrame = JournalFrame:WaitForChild("QuestList")
@@ -63,6 +114,7 @@ local offscreenPos = UDim2.new(0.5, 0, 1.3, 0)
 local onscreenPos = UDim2.new(0.5, 0, 0.82, 0)
 
 local activeQuests = {}
+local reEvalAll
 local trackedId = nil
 local selectedId = nil
 local trackerMinimised = false
@@ -74,11 +126,66 @@ local bannerPlaying = false
 local completeQueue = {}
 local completePlaying = false
 
+-- Remove anything an older copy of this script left in the GUI.
+for _, child in ipairs(QuestListFrame:GetChildren()) do
+	if child:IsA("GuiButton") and QuestConfig.Quests[child.Name] then
+		child:Destroy()
+	end
+end
+for _, child in ipairs(PlayerGui:GetChildren()) do
+	if child.Name == "QuestMarker" and child:IsA("BillboardGui") then
+		child:Destroy()
+	end
+end
+
+-- The detail panel shows only on the Quests tab of the Journal, and only for a quest
+-- that is selected and still active. JournalTabs keeps the tab in the Tab attribute.
+local function refreshDetailVisible()
+	local onQuestsTab = (JournalFrame:GetAttribute("Tab") or "Quests") == "Quests"
+	QuestDetailFrame.Visible = onQuestsTab and selectedId ~= nil and activeQuests[selectedId] ~= nil
+end
+
+-- The quest's definition from this client's own QuestConfig. The copy in a remote payload
+-- loses the [0] entries of Steps, StepEvents, and StepTargets: a table keyed from 0 is not
+-- an array, so its numeric keys do not survive the trip.
+local function questDef(questId, sent)
+	return QuestConfig.Quests[questId] or sent
+end
+
+-- The tracked quest's target on the minimap and the world map. The map draws every
+-- marker in WorldEvents.Markers; this one is made on this client, so only this player
+-- sees it.
+local mapMarkers = ReplicatedStorage:WaitForChild("WorldEvents"):WaitForChild("Markers")
+local mapMarker: Configuration? = nil
+
+local function setMapMarker(position: Vector3?, title: string?, questType: string?)
+	if not position then
+		if mapMarker then
+			mapMarker:Destroy()
+			mapMarker = nil
+		end
+		return
+	end
+	if not mapMarker then
+		mapMarker = Instance.new("Configuration")
+		mapMarker.Name = "TrackedQuest"
+		mapMarker:SetAttribute("Kind", "Quest")
+		mapMarker:SetAttribute("Radius", 0)
+		mapMarker.Parent = mapMarkers
+	end
+	local marker = mapMarker :: Configuration
+	marker:SetAttribute("Title", title or "Quest")
+	marker:SetAttribute("X", position.X)
+	marker:SetAttribute("Z", position.Z)
+	marker:SetAttribute("Color", if questType == "Main" then colorMain else colorSide)
+end
+
 local function destroyMarker()
 	if activeMarker then
 		activeMarker:Destroy()
 		activeMarker = nil
 	end
+	setMapMarker(nil)
 end
 
 local function createMarker(partName, questType)
@@ -93,6 +200,9 @@ local function createMarker(partName, questType)
 	bbGui.Adornee = target
 	bbGui.Size = UDim2.new(0, 60, 0, 60)
 	bbGui.AlwaysOnTop = true
+	-- A GUI in PlayerGui resets on spawn by default, which would delete the marker on
+	-- every death while the quest is still tracked.
+	bbGui.ResetOnSpawn = false
 	bbGui.Parent = PlayerGui
 
 	local icon = Instance.new("ImageLabel")
@@ -103,12 +213,54 @@ local function createMarker(partName, questType)
 	icon.Parent = bbGui
 
 	activeMarker = bbGui
+	local entry = trackedId and activeQuests[trackedId]
+	local position = if target:IsA("BasePart")
+		then target.Position
+		elseif target:IsA("Model") then target:GetPivot().Position
+		else nil
+	setMapMarker(position, entry and entry.Data.Title, questType)
+end
+
+-- The marker part for the quest's current step. StepTargets[progress] overrides
+-- TargetPartName, and false there means no marker for that step.
+local function targetFor(def, progress)
+	if def.StepTargets then
+		local target = def.StepTargets[progress]
+		if target ~= nil then
+			return target or nil
+		end
+	end
+	return def.TargetPartName
+end
+
+-- The progress line: the current step's text for a quest with Steps, else "x / y".
+local function progressText(def, progress)
+	if def.Steps and def.Steps[progress] then
+		return def.Steps[progress]
+	end
+	if def.MaxProgress > 1 then
+		return progress .. " / " .. def.MaxProgress
+	end
+	return nil
 end
 
 local function updateTracker()
 	if not trackedId or not activeQuests[trackedId] then
 		TrackerFrame.Visible = false
 		destroyMarker()
+		return
+	end
+
+	-- The Options menu can hide the tracker; the marker in the world stays.
+	if not Settings.HudVisible("Tracker") then
+		TrackerFrame.Visible = false
+		local def = activeQuests[trackedId].Data
+		local target = targetFor(def, activeQuests[trackedId].Progress)
+		if target then
+			createMarker(target, def.Type)
+		else
+			destroyMarker()
+		end
 		return
 	end
 
@@ -126,15 +278,13 @@ local function updateTracker()
 	TrackerType.TextColor3 = def.Type == "Main" and Color3.fromRGB(255, 0, 0)
 		or Color3.fromRGB(150, 150, 150)
 
-	if def.MaxProgress > 1 then
-		TrackerProgress.Visible = true
-		TrackerProgress.Text = entry.Progress .. " / " .. def.MaxProgress
-	else
-		TrackerProgress.Visible = false
-	end
+	local line = progressText(def, entry.Progress)
+	TrackerProgress.Visible = line ~= nil
+	TrackerProgress.Text = line or ""
 
-	if def.TargetPartName then
-		createMarker(def.TargetPartName, def.Type)
+	local target = targetFor(def, entry.Progress)
+	if target then
+		createMarker(target, def.Type)
 	else
 		destroyMarker()
 	end
@@ -161,12 +311,9 @@ local function selectQuestInJournal(questId)
 	DetailType.TextColor3 = def.Type == "Main" and colorMain or colorSide
 	DetailDesc.Text = def.Description
 
-	if def.MaxProgress > 1 then
-		DetailProgress.Visible = true
-		DetailProgress.Text = entry.Progress .. " / " .. def.MaxProgress
-	else
-		DetailProgress.Visible = false
-	end
+	local line = progressText(def, entry.Progress)
+	DetailProgress.Visible = line ~= nil
+	DetailProgress.Text = line or ""
 
 	TrackToggleBtn.Text = (trackedId == questId) and "Untrack" or "Track"
 	AbandonBtn.Visible = not (def.ClassQuest == true)
@@ -175,7 +322,7 @@ local function selectQuestInJournal(questId)
 		btn.BackgroundColor3 = (id == questId) and colorTrackedBg or colorDefaultBg
 	end
 
-	QuestDetailFrame.Visible = true
+	refreshDetailVisible()
 end
 
 local function rebuildQuestList()
@@ -186,7 +333,8 @@ local function rebuildQuestList()
 	EmptyLabel.TextTransparency = hasQuests and 1 or 0
 
 	if not hasQuests then
-		QuestDetailFrame.Visible = false
+		selectedId = nil
+		refreshDetailVisible()
 		return
 	end
 
@@ -229,12 +377,12 @@ local function rebuildQuestList()
 		questButtons[questId] = btn
 	end
 
-	if selectedId and activeQuests[selectedId] then
-		selectQuestInJournal(selectedId)
-	else
-		QuestDetailFrame.Visible = false
-		selectedId = nil
+	-- Keep the selection. Without one, show the tracked quest, or the first one, so the
+	-- detail panel never sits empty next to a list of quests.
+	if not (selectedId and activeQuests[selectedId]) then
+		selectedId = if trackedId and activeQuests[trackedId] then trackedId else sortedIds[1]
 	end
+	selectQuestInJournal(selectedId)
 end
 
 local function setJournalOpen(open)
@@ -246,6 +394,7 @@ local function setJournalOpen(open)
 		local hasQuests = next(activeQuests) ~= nil
 		if not hasQuests then
 			EmptyLabel.Font = Enum.Font.Fondamento
+			EmptyLabel.TextSize = 22
 			EmptyLabel.TextColor3 = colorMain
 			EmptyLabel.TextTransparency = 1
 			EmptyLabel.Visible = true
@@ -297,9 +446,16 @@ local function queueBanner(questId, def)
 	end)
 end
 
-local function playCompleteUI(questName, liturgyReward)
+local function playCompleteUI(questName, liturgyReward, shardReward)
 	CompleteName.Text = questName
-	CompleteReward.Text = "+" .. liturgyReward .. " Liturgy"
+	local rewards = {}
+	if liturgyReward > 0 then
+		table.insert(rewards, "+" .. liturgyReward .. " Liturgy")
+	end
+	if shardReward > 0 then
+		table.insert(rewards, "+" .. shardReward .. " Void Shards")
+	end
+	CompleteReward.Text = table.concat(rewards, "   ")
 
 	CompleteFrame.Position = offscreenPos
 	CompleteFrame.Visible = true
@@ -321,8 +477,11 @@ local function playCompleteUI(questName, liturgyReward)
 	CompleteFrame.Visible = false
 end
 
-local function queueCompleteUI(questName, liturgyReward)
-	table.insert(completeQueue, { name = questName, reward = liturgyReward })
+local function queueCompleteUI(questName, liturgyReward, shardReward)
+	table.insert(
+		completeQueue,
+		{ name = questName, reward = liturgyReward, shards = shardReward or 0 }
+	)
 	if completePlaying then
 		return
 	end
@@ -330,7 +489,7 @@ local function queueCompleteUI(questName, liturgyReward)
 	task.spawn(function()
 		while #completeQueue > 0 do
 			local next = table.remove(completeQueue, 1)
-			playCompleteUI(next.name, next.reward)
+			playCompleteUI(next.name, next.reward, next.shards)
 			task.wait(0.3)
 		end
 		completePlaying = false
@@ -414,11 +573,34 @@ RunService.Heartbeat:Connect(function()
 	end
 end)
 
+-- The quest states the NPC icons use, refreshed in one request by reEvalAll.
+local questStates = {}
+-- Sidurgu's chapters of the Void storyline, in order.
+local voidChapters = { "SidurguErrand", "VoidStory2", "VoidStory3", "VoidStory4" }
+local iconQuestIds = {
+	"ArcQuest1",
+	"Delivery1",
+	"Delivery2",
+	"Delivery3",
+	"Samurai3",
+	"Knight1",
+	"SidurguErrand",
+	"VoidStory2",
+	"VoidStory3",
+	"VoidStory4",
+}
+
 local function getQuestState(questId)
+	return questStates[questId] or { active = false, completed = false }
+end
+
+local function refreshQuestStates()
 	local ok, result = pcall(function()
-		return QuestStateRequest:InvokeServer(questId)
+		return QuestStateRequest:InvokeServer(iconQuestIds)
 	end)
-	return (ok and result) or { active = false, completed = false }
+	if ok and type(result) == "table" then
+		questStates = result
+	end
 end
 
 local function trainerHasSomething(weaponKey, skillWeaponKey)
@@ -439,8 +621,9 @@ local function trainerHasSomething(weaponKey, skillWeaponKey)
 		return false
 	end
 
-	for _, skillName in ipairs(SkillConfig.WeaponSkills[skillWeaponKey] or {}) do
-		if not unlockedSkills:FindFirstChild(skillName) then
+	for slot, skillName in ipairs(SkillConfig.WeaponSkills[skillWeaponKey] or {}) do
+		local required = SkillConfig.HybridSkillThresholds[slot] or 15
+		if levelObj.Value >= required and not unlockedSkills:FindFirstChild(skillName) then
 			return true
 		end
 	end
@@ -499,8 +682,19 @@ local npcDefs = {
 			return m and m:FindFirstChild("HumanoidRootPart")
 		end,
 		isAvailable = function()
-			local s = getQuestState("SidurguErrand")
-			return not s.active and not s.completed
+			for i, questId in ipairs(voidChapters) do
+				local s = getQuestState(questId)
+				local def = QuestConfig.Quests[questId]
+				local unlocked = i == 1 or getQuestState(voidChapters[i - 1]).completed
+				-- A chapter he can hand out, or one waiting to be turned in to him.
+				if unlocked and not s.active and not s.completed then
+					return true
+				end
+				if s.active and def and def.TurnIn and (s.progress or 0) >= def.MaxProgress - 1 then
+					return true
+				end
+			end
+			return false
 		end,
 	},
 	{
@@ -577,7 +771,8 @@ local npcDefs = {
 
 -- Re-evaluates availability for all registered icons and hides any that are
 -- no longer available. Heartbeat handles showing when back in range.
-local function reEvalAll()
+function reEvalAll()
+	refreshQuestStates()
 	for _, def in ipairs(npcDefs) do
 		local entry = npcIcons[def.key]
 		if not entry then
@@ -605,23 +800,10 @@ TrackToggleBtn.MouseButton1Click:Connect(function()
 	end
 
 	if trackedId == selectedId then
-		local fallback = nil
-		for id in pairs(activeQuests) do
-			if id ~= selectedId then
-				fallback = id
-				break
-			end
-		end
-
-		if fallback then
-			trackedId = fallback
-			QuestActionRemote:FireServer("Track", fallback)
-		else
-			trackedId = nil
-			trackerMinimised = true
-			MinimiseBtn.Text = "+"
-			QuestActionRemote:FireServer("Track", nil)
-		end
+		-- Untracking clears the tracker. It does not pick another quest: the player chose
+		-- to follow nothing.
+		trackedId = nil
+		QuestActionRemote:FireServer("Track", nil)
 	else
 		trackedId = selectedId
 		trackerMinimised = false
@@ -689,7 +871,8 @@ QuestUpdateRemote.OnClientEvent:Connect(function(action, payload)
 		if not payload then
 			return
 		end
-		activeQuests[payload.Id] = { Data = payload.Data, Progress = payload.Progress or 0 }
+		activeQuests[payload.Id] =
+			{ Data = questDef(payload.Id, payload.Data), Progress = payload.Progress or 0 }
 		if journalOpen then
 			rebuildQuestList()
 		end
@@ -719,14 +902,7 @@ QuestUpdateRemote.OnClientEvent:Connect(function(action, payload)
 			end
 		end
 		if trackedId == payload.Id then
-			if payload.Max > 1 then
-				TrackerProgress.Visible = true
-				TrackerProgress.Text = payload.Progress .. " / " .. payload.Max
-			end
-			local entry = activeQuests[payload.Id]
-			if entry and entry.Data.TargetPartName then
-				createMarker(entry.Data.TargetPartName, entry.Data.Type)
-			end
+			updateTracker()
 		end
 		if journalOpen and selectedId == payload.Id then
 			selectQuestInJournal(payload.Id)
@@ -739,6 +915,7 @@ QuestUpdateRemote.OnClientEvent:Connect(function(action, payload)
 		local completedEntry = activeQuests[payload.Id]
 		local questName = completedEntry and completedEntry.Data.Title or "Quest Complete"
 		local liturgyReward = completedEntry and completedEntry.Data.LiturgyReward or 0
+		local shardReward = completedEntry and completedEntry.Data.ShardReward or 0
 
 		activeQuests[payload.Id] = nil
 
@@ -748,7 +925,7 @@ QuestUpdateRemote.OnClientEvent:Connect(function(action, payload)
 		end
 		if selectedId == payload.Id then
 			selectedId = nil
-			QuestDetailFrame.Visible = false
+			refreshDetailVisible()
 		end
 
 		updateTracker()
@@ -756,9 +933,27 @@ QuestUpdateRemote.OnClientEvent:Connect(function(action, payload)
 			rebuildQuestList()
 		end
 
-		queueCompleteUI(questName, liturgyReward)
+		queueCompleteUI(questName, liturgyReward, shardReward)
 
 		-- Check again after a short wait, so a repeatable quest can become available again.
+		task.delay(0.5, reEvalAll)
+	elseif action == "Abandoned" then
+		if not payload or not payload.Id then
+			return
+		end
+		activeQuests[payload.Id] = nil
+		if trackedId == payload.Id then
+			trackedId = nil
+			destroyMarker()
+		end
+		if selectedId == payload.Id then
+			selectedId = nil
+		end
+		updateTracker()
+		if journalOpen then
+			rebuildQuestList()
+		end
+		refreshDetailVisible()
 		task.delay(0.5, reEvalAll)
 	elseif action == "ListUpdate" then
 		if not payload then
@@ -766,12 +961,18 @@ QuestUpdateRemote.OnClientEvent:Connect(function(action, payload)
 		end
 		activeQuests = {}
 		for _, entry in ipairs(payload) do
-			activeQuests[entry.Id] = { Data = entry.Data, Progress = entry.Progress or 0 }
+			activeQuests[entry.Id] =
+				{ Data = questDef(entry.Id, entry.Data), Progress = entry.Progress or 0 }
+		end
+		if selectedId and not activeQuests[selectedId] then
+			selectedId = nil
 		end
 		if journalOpen then
 			rebuildQuestList()
 		end
+		refreshDetailVisible()
 		updateTracker()
+		reEvalAll()
 	elseif action == "ClassQuestUnlocked" then
 		if not payload then
 			return
@@ -784,12 +985,117 @@ QuestUpdateRemote.OnClientEvent:Connect(function(action, payload)
 	end
 end)
 
+JournalFrame:GetAttributeChangedSignal("Tab"):Connect(refreshDetailVisible)
+Settings.OnHudChanged("Tracker", function()
+	updateTracker()
+end)
+
 TrackerFrame.Visible = false
 JournalFrame.Visible = false
 QuestDetailFrame.Visible = false
 ClassQuestBanner.Visible = false
 EmptyLabel.Visible = false
 CompleteFrame.Visible = false
+
+-- Quest sites: a place where a step is done by hand, such as laying the crests at the
+-- Kensei stone. Each site's prompt lives on a part only this client has, and shows only
+-- while one of the player's quests waits on it. The server checks the rest.
+local QuestSiteRemote = ReplicatedStorage.QuestSystem:WaitForChild("QuestSite")
+local siteParts = {}
+
+local function siteFlare(position)
+	local part = Instance.new("Part")
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.Transparency = 1
+	part.Position = position + Vector3.new(0, 3, 0)
+	part.Parent = Workspace
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(255, 196, 120)
+	light.Range = 22
+	light.Brightness = 4
+	light.Parent = part
+	TweenService:Create(light, TweenInfo.new(4), { Brightness = 0 }):Play()
+	game:GetService("Debris"):AddItem(part, 4.5)
+end
+
+local function refreshSites()
+	local waiting = {}
+	for _, entry in pairs(activeQuests) do
+		local events = entry.Data.StepEvents
+		local event = events and events[entry.Progress]
+		if type(event) == "string" and string.sub(event, 1, 5) == "Site:" then
+			waiting[string.sub(event, 6)] = true
+		end
+	end
+	for siteId, site in pairs(QuestConfig.Sites) do
+		local sitePosition = QuestConfig.SitePosition(siteId)
+		local part = siteParts[siteId]
+		if waiting[siteId] and not part then
+			part = Instance.new("Part")
+			part.Name = "QuestSite_" .. siteId
+			part.Anchored = true
+			part.CanCollide = false
+			part.CanQuery = false
+			part.Transparency = 1
+			part.Size = Vector3.new(1, 1, 1)
+			part.Position = sitePosition + Vector3.new(0, 2, 0)
+			part.Parent = Workspace
+			-- A faint gold glow on the ground shows where to stand.
+			local glow = Instance.new("Part")
+			glow.Name = "Glow"
+			glow.Anchored = true
+			glow.CanCollide = false
+			glow.CanQuery = false
+			glow.CastShadow = false
+			glow.Shape = Enum.PartType.Cylinder
+			glow.Size = Vector3.new(0.1, 4, 4)
+			local params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = { part, Player.Character }
+			local hit = Workspace:Raycast(
+				sitePosition + Vector3.new(0, 5, 0),
+				Vector3.new(0, -20, 0),
+				params
+			)
+			local ground = if hit then hit.Position else sitePosition
+			glow.CFrame = CFrame.new(ground + Vector3.new(0, 0.05, 0))
+				* CFrame.Angles(0, 0, math.rad(90))
+			glow.Color = Color3.fromRGB(200, 180, 120)
+			glow.Material = Enum.Material.Neon
+			glow.Transparency = 0.88
+			glow.Parent = part
+			local light = Instance.new("PointLight")
+			light.Color = Color3.fromRGB(255, 220, 160)
+			light.Range = 8
+			light.Brightness = 0.8
+			light.Parent = part
+			local prompt = Instance.new("ProximityPrompt")
+			prompt.ActionText = site.Action
+			prompt.ObjectText = site.Object
+			prompt.HoldDuration = 0.6
+			prompt.MaxActivationDistance = 10
+			prompt.RequiresLineOfSight = false
+			prompt.Parent = part
+			prompt.Triggered:Connect(function()
+				QuestSiteRemote:FireServer(siteId)
+				if site.Night and Lighting:GetAttribute("IsNight") then
+					siteFlare(sitePosition)
+				end
+			end)
+			siteParts[siteId] = part
+		elseif not waiting[siteId] and part then
+			part:Destroy()
+			siteParts[siteId] = nil
+		end
+	end
+end
+
+-- After the main handler has applied the update.
+QuestUpdateRemote.OnClientEvent:Connect(function()
+	task.defer(refreshSites)
+end)
 
 local QuestReadyRemote = ReplicatedStorage:WaitForChild("QuestSystem"):WaitForChild("QuestReady")
 QuestReadyRemote:FireServer()

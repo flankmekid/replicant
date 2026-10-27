@@ -562,6 +562,9 @@ function module.Whirlwind(player)
 	animationHandler.LoadAnim(character, "JudgementCut", "rbxassetid://129202616365258", nil, false)
 	playSound(character, ReplicatedStorage.assets.sounds.greatsword.woosh)
 
+	-- The only hit is the slam at the end, as the blade swings down.
+	local alreadyHit = {}
+
 	task.delay(0.5, function()
 		if not character or not root then
 			return
@@ -581,24 +584,16 @@ function module.Whirlwind(player)
 	task.wait(1.6)
 	playSound(character, ReplicatedStorage.assets.sounds.greatsword.GroundImpact)
 
-	local function getEquippedTool()
-		local currentCharacter = player.Character
-		if not currentCharacter then
-			return nil
-		end
-		local tool = currentCharacter:FindFirstChildOfClass("Tool")
-		if tool and tool.Parent == currentCharacter then
-			return tool.Name
-		end
-		return nil
-	end
-
-	if getEquippedTool() then
-		local tool = character:FindFirstChild("Dragon Slayer")
-			or character:FindFirstChild("Greatsword")
+	-- The slam effect comes off the blade of whatever greatsword-family weapon is held.
+	-- Every one (Greatsword, Dragon Slayer, Deathbringer) has a Greatsword part with a Top
+	-- attachment point; a missing blade only skips the effect, never the hit.
+	local tool = character:FindFirstChildOfClass("Tool")
+	local blade = tool and tool:FindFirstChild("Greatsword")
+	local top = blade and blade:FindFirstChild("Top")
+	if blade and top then
 		local groundSlam = game.ReplicatedStorage.assets.FX.groundSlam.Attachment:Clone()
-		groundSlam.Parent = tool.Greatsword
-		groundSlam.Position = tool.Greatsword.Top.Position
+		groundSlam.Parent = blade
+		groundSlam.Position = top.Position
 		groundSlam.Orientation = Vector3.new(0, 0, 50)
 		for _, eff in pairs(groundSlam:GetChildren()) do
 			if eff:IsA("ParticleEmitter") then
@@ -611,8 +606,6 @@ function module.Whirlwind(player)
 	local Hitbox = hitboxClass.new(hitboxParams)
 	Hitbox:WeldTo(root, CFrame.new(0, 0, -4))
 	Hitbox:Start()
-
-	local alreadyHit = {}
 
 	Hitbox.HitSomeone:Connect(function(hitCharsTable)
 		processHit(player, character, hitCharsTable, alreadyHit, 15, "Greatsword", 15, 0.5, 0, root)
@@ -3037,6 +3030,465 @@ function module.Dao(player)
 	task.delay(0.2, function()
 		Hitbox:Destroy()
 	end)
+end
+
+-- Scythe skills. The animations are the scythe* KeyframeSequences in
+-- Workspace.Scythe.AnimSaves. The waits below follow their named keyframes, so a
+-- change to a keyframe time needs the same change here.
+local scytheAnims = {
+	WraithRise = "rbxassetid://114086745683250", -- scytheWraithRise.
+	SoulHook = "rbxassetid://111330913878227", -- scytheSoulHook.
+	LastHarvest = "rbxassetid://134609161275912", -- scytheLastHarvest.
+}
+
+local wraithColor = Color3.fromRGB(205, 225, 255)
+local wraithParts = { "Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg" }
+
+-- The wraith copies the body of sourceChar. It starts 4 studs under the ground at
+-- groundCFrame, rises in 0.2 s, and has faded out after life seconds.
+local function spawnWraith(sourceChar, groundCFrame, life)
+	local root = sourceChar and sourceChar:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return
+	end
+	local standCFrame = groundCFrame * CFrame.new(0, 3, 0)
+	for _, name in ipairs(wraithParts) do
+		local part = sourceChar:FindFirstChild(name)
+		if part and part:IsA("BasePart") then
+			local ghost = Instance.new("Part")
+			ghost.Name = "WraithFX"
+			ghost.Anchored = true
+			ghost.CanCollide = false
+			ghost.CanQuery = false
+			ghost.CanTouch = false
+			ghost.CastShadow = false
+			ghost.Material = Enum.Material.Neon
+			ghost.Color = wraithColor
+			ghost.Transparency = 0.45
+			ghost.Size = part.Size
+			local offset = root.CFrame:ToObjectSpace(part.CFrame)
+			local target = standCFrame * offset
+			ghost.CFrame = target * CFrame.new(0, -4, 0)
+			local mesh = part:FindFirstChildOfClass("SpecialMesh")
+			if mesh then
+				mesh:Clone().Parent = ghost
+			end
+			ghost.Parent = workspace
+			TweenService
+				:Create(
+					ghost,
+					TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+					{
+						CFrame = target,
+					}
+				)
+				:Play()
+			TweenService:Create(
+				ghost,
+				TweenInfo.new(
+					life * 0.5,
+					Enum.EasingStyle.Linear,
+					Enum.EasingDirection.In,
+					0,
+					false,
+					life * 0.5
+				),
+				{
+					Transparency = 1,
+				}
+			):Play()
+			Debris:AddItem(ghost, life)
+		end
+	end
+end
+
+-- The point is at HumanoidRootPart height. Without ground under it, 3 studs down is about
+-- where the feet are.
+local function groundBelow(character, position)
+	local params = RaycastParams.new()
+	params.FilterDescendantsInstances = { character }
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local result =
+		workspace:Raycast(position + Vector3.new(0, 3, 0), Vector3.new(0, -20, 0), params)
+	local y = result and result.Position.Y or (position.Y - 3)
+	return CFrame.new(position.X, y, position.Z)
+end
+
+-- Only a clean hit may launch, pull, or heal, so this returns the targets that were not
+-- blocking, parrying, or dodging.
+local function hitClean(
+	player,
+	character,
+	hitCharsTable,
+	alreadyHit,
+	damage,
+	knockbackDist,
+	stunTime
+)
+	local guarded = {}
+	for _, target in pairs(hitCharsTable) do
+		if
+			StateHandler.GetState(target, "Blocking")
+			or StateHandler.GetState(target, "Parrying")
+			or StateHandler.GetState(target, "Dodging")
+		then
+			guarded[target] = true
+		end
+	end
+	local before = table.clone(alreadyHit)
+	processHit(
+		player,
+		character,
+		hitCharsTable,
+		alreadyHit,
+		damage,
+		"Scythe",
+		knockbackDist,
+		stunTime,
+		0,
+		character.HumanoidRootPart
+	)
+	local clean = {}
+	for _, target in pairs(hitCharsTable) do
+		if alreadyHit[target] and not before[target] and not guarded[target] then
+			table.insert(clean, target)
+		end
+	end
+	return clean
+end
+
+-- An AlignPosition works through physics, so the hold does not fight the character's own
+-- simulation. It is returned so that the caller can move the point.
+local function holdAt(hrp, position, window, responsiveness)
+	local att = Instance.new("Attachment")
+	att.Name = "ScytheHold"
+	att.Parent = hrp
+	local ap = Instance.new("AlignPosition")
+	ap.Mode = Enum.PositionAlignmentMode.OneAttachment
+	ap.Attachment0 = att
+	ap.Position = position
+	ap.MaxForce = math.huge
+	ap.Responsiveness = responsiveness
+	ap.RigidityEnabled = false
+	ap.ApplyAtCenterOfMass = true
+	ap.Parent = hrp
+	Debris:AddItem(ap, window)
+	Debris:AddItem(att, window)
+	return ap
+end
+
+-- SkillFunctions.WraithRise() - cast Wraith Rise, the Scythe Z skill
+-- @player: the casting player
+--
+-- A wraith rises 8 studs in front of the caster and throws a clean-hit target into the
+-- air, held at the uppercut height for the uppercut hang window.
+--
+-- Return: nothing. Yields during the cast.
+function module.WraithRise(player)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return
+	end
+
+	StateHandler.SetState(character, "CantAnything", true, 1.38)
+	SpeedService.Push(character, "SkillSlow", 2, SpeedService.Priority.SKILL)
+	animationHandler.LoadAnim(character, "Activate", scytheAnims.WraithRise, nil, false)
+
+	-- The slam starts at 0.50, so the swing sound leads it a little.
+	task.wait(0.45)
+	playSound(character, ReplicatedStorage.assets.sounds.skills.woosh)
+
+	-- summon@0.62: the blade goes into the ground and the wraith rises.
+	task.wait(0.17)
+	local flatLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z).Unit
+	local spot = groundBelow(character, root.Position + flatLook * 8)
+	local facing = CFrame.lookAt(spot.Position, spot.Position - flatLook)
+	spawnWraith(character, facing, 0.8)
+	playSound(character, ReplicatedStorage.assets.sounds.skills.GroundSlam)
+
+	-- Hit@0.92: the blade rips upward and the wraith throws the target up.
+	task.wait(0.3)
+	local anchorPart = Instance.new("Part")
+	anchorPart.Anchored = true
+	anchorPart.CanCollide = false
+	anchorPart.CanQuery = false
+	anchorPart.Transparency = 1
+	anchorPart.Size = Vector3.one
+	anchorPart.CFrame = spot * CFrame.new(0, 3, 0)
+	anchorPart.Parent = workspace
+	Debris:AddItem(anchorPart, 0.5)
+
+	local Hitbox = hitboxClass.new({ SizeOrPart = 6, SpatialOption = "InRadius", DebounceTime = 1 })
+	Hitbox:WeldTo(anchorPart, CFrame.new())
+	Hitbox:Start()
+
+	local UC = require(ReplicatedStorage.modules.WeaponConfig).Uppercut
+	local alreadyHit = {}
+	Hitbox.HitSomeone:Connect(function(hitCharsTable)
+		for _, target in
+			ipairs(hitClean(player, character, hitCharsTable, alreadyHit, 15, 0, UC.HangWindow))
+		do
+			local thrp = target:FindFirstChild("HumanoidRootPart")
+			if thrp then
+				holdAt(
+					thrp,
+					thrp.Position + Vector3.new(0, UC.RiseHeight, 0),
+					UC.HangWindow,
+					UC.Responsiveness
+				)
+				target:SetAttribute("Launched", true)
+				task.delay(UC.HangWindow, function()
+					if target then
+						target:SetAttribute("Launched", nil)
+					end
+				end)
+			end
+		end
+	end)
+
+	task.delay(0.2, function()
+		Hitbox:Destroy()
+	end)
+	task.wait(0.46)
+	SpeedService.Pop(character, "SkillSlow")
+end
+
+-- SkillFunctions.SoulHook() - cast Soul Hook, the Scythe X skill
+-- @player: the casting player
+--
+-- The blade hooks the first target up to 15 studs in front of the caster and drags it
+-- to the caster's feet. A pulled target loses Launched, so Wraith Rise into Soul Hook
+-- pulls the target out of the air.
+--
+-- Return: nothing. Yields during the cast.
+function module.SoulHook(player)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return
+	end
+
+	StateHandler.SetState(character, "CantAnything", true, 1.15)
+	SpeedService.Push(character, "SkillSlow", 2, SpeedService.Priority.SKILL)
+	animationHandler.LoadAnim(character, "Activate", scytheAnims.SoulHook, nil, false)
+
+	-- Hit@0.47: the blade is thrown out to full reach.
+	task.wait(0.38)
+	playSound(character, ReplicatedStorage.assets.sounds.katana.katanaLunge)
+	task.wait(0.09)
+
+	local Hitbox = hitboxClass.new({
+		SizeOrPart = Vector3.new(5, 7, 15),
+		SpatialOption = "InBox",
+		DebounceTime = 1,
+	})
+	Hitbox:WeldTo(root, CFrame.new(0, 0, -8))
+	Hitbox:Start()
+
+	local hooked = nil
+	local alreadyHit = {}
+	Hitbox.HitSomeone:Connect(function(hitCharsTable)
+		if hooked then
+			return
+		end
+		-- Hook only the closest target.
+		local closest, best = nil, math.huge
+		for _, target in pairs(hitCharsTable) do
+			local thrp = target:FindFirstChild("HumanoidRootPart")
+			if thrp and target ~= character then
+				local d = (thrp.Position - root.Position).Magnitude
+				if d < best then
+					closest, best = target, d
+				end
+			end
+		end
+		if not closest then
+			return
+		end
+		local clean = hitClean(player, character, { closest }, alreadyHit, 12, 0, 0.9)
+		if clean[1] then
+			hooked = clean[1]
+		end
+	end)
+
+	task.delay(0.12, function()
+		Hitbox:Destroy()
+	end)
+
+	-- yank@0.80: the blade bites, then drags the hooked target to the caster.
+	task.wait(0.33)
+	if hooked and hooked.Parent then
+		local thrp = hooked:FindFirstChild("HumanoidRootPart")
+		if thrp then
+			hooked:SetAttribute("Launched", nil)
+			local flatLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z).Unit
+			local dest = root.Position + flatLook * 3
+			holdAt(thrp, Vector3.new(dest.X, root.Position.Y, dest.Z), 0.25, 80)
+			StateHandler.SetStun(hooked, true, 0.9, 2)
+			applyDashEffect(hooked)
+			playSound(character, ReplicatedStorage.assets.sounds.skills.GrappleSound)
+		end
+	end
+
+	task.wait(0.35)
+	SpeedService.Pop(character, "SkillSlow")
+end
+
+-- SkillFunctions.LastHarvest() - cast Last Harvest, the Scythe C skill
+-- @player: the casting player
+--
+-- Wraiths rise beside the caster and pin the first target in front, three slashes
+-- follow, and the final reap heals the caster for half of the damage that landed
+-- clean.
+--
+-- Return: nothing. Yields during the cast.
+function module.LastHarvest(player)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return
+	end
+
+	StateHandler.SetState(character, "CantAnything", true, 2.72)
+	SpeedService.Push(character, "SkillSlow", 2, SpeedService.Priority.SKILL)
+	animationHandler.LoadAnim(character, "Activate", scytheAnims.LastHarvest, nil, false)
+
+	playSound(character, ReplicatedStorage.assets.sounds.DANGER)
+	local danger = ReplicatedStorage.assets.FX.danger:Clone()
+	local weld = Instance.new("WeldConstraint", danger)
+	danger.Parent = character
+	danger.CFrame = root.CFrame * CFrame.new(0, 5, 0)
+	weld.Part0 = root
+	weld.Part1 = danger
+	TweenService
+		:Create(danger, TweenInfo.new(0.1, Enum.EasingStyle.Cubic, Enum.EasingDirection.InOut), {
+			Transparency = 1,
+			Color = Color3.fromRGB(255, 0, 0),
+		})
+		:Play()
+	Debris:AddItem(danger, 0.5)
+
+	-- summon@0.22: the blade peaks overhead and two wraiths rise at the caster's sides.
+	task.wait(0.22)
+	local flatLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z).Unit
+	local flatRight = Vector3.new(root.CFrame.RightVector.X, 0, root.CFrame.RightVector.Z).Unit
+	for _, side in ipairs({ -1, 1 }) do
+		local spot = groundBelow(character, root.Position + flatRight * 4 * side - flatLook * 1)
+		spawnWraith(character, CFrame.lookAt(spot.Position, spot.Position + flatLook), 2.2)
+	end
+
+	-- The wraiths pin the first target in front until the reap.
+	task.wait(0.23)
+	local pinBox = hitboxClass.new({
+		SizeOrPart = Vector3.new(7, 7, 9),
+		SpatialOption = "InBox",
+		DebounceTime = 2,
+	})
+	pinBox:WeldTo(root, CFrame.new(0, 0, -5))
+	pinBox:Start()
+	local pinned, pinHold = nil, nil
+	pinBox.HitSomeone:Connect(function(hitCharsTable)
+		if pinned then
+			return
+		end
+		for _, target in pairs(hitCharsTable) do
+			local thrp = target:FindFirstChild("HumanoidRootPart")
+			if
+				thrp
+				and target ~= character
+				and not StateHandler.GetState(target, "Dodging")
+				and not StateHandler.GetState(target, "Parrying")
+			then
+				pinned = target
+				local front = root.Position + flatLook * 4
+				pinHold = holdAt(thrp, Vector3.new(front.X, thrp.Position.Y, front.Z), 1.8, 60)
+				StateHandler.SetStun(target, true, 1.9, 2)
+				spawnWraith(
+					character,
+					groundBelow(character, thrp.Position - flatLook * 2)
+						* CFrame.lookAt(Vector3.zero, flatLook),
+					1.8
+				)
+				break
+			end
+		end
+	end)
+	task.delay(0.1, function()
+		pinBox:Destroy()
+	end)
+
+	local healPool = 0
+
+	-- The caster steps about 3 studs into each slash. The pin point follows, so the target
+	-- is driven back and stays 4 studs in front.
+	local function advance()
+		local bv = Instance.new("BodyVelocity")
+		bv.MaxForce = Vector3.new(25000, 0, 25000)
+		bv.Velocity = flatLook * 24
+		bv.Parent = root
+		Debris:AddItem(bv, 0.12)
+		task.delay(0.12, function()
+			if pinHold and pinHold.Parent and pinned and pinned.Parent then
+				local thrp = pinned:FindFirstChild("HumanoidRootPart")
+				local front = root.Position + flatLook * 4
+				if thrp then
+					pinHold.Position = Vector3.new(front.X, thrp.Position.Y, front.Z)
+				end
+			end
+		end)
+	end
+
+	local function strike(damage, knockback, stun)
+		local Hitbox =
+			hitboxClass.new({ SizeOrPart = 7, SpatialOption = "InRadius", DebounceTime = 1 })
+		Hitbox:WeldTo(root, CFrame.new(0, 0, -4))
+		Hitbox:Start()
+		local alreadyHit = {}
+		Hitbox.HitSomeone:Connect(function(hitCharsTable)
+			local clean =
+				hitClean(player, character, hitCharsTable, alreadyHit, damage, knockback, stun)
+			healPool += damage * #clean
+		end)
+		playSound(character, ReplicatedStorage.assets.sounds.katana.katanaSwing)
+		task.delay(0.12, function()
+			Hitbox:Destroy()
+		end)
+	end
+
+	-- Hit@0.57, Hit@1.12, Hit@1.45: three slashes. The step starts 0.06 s before each
+	-- one, so the body is moving into the cut when it lands.
+	task.wait(0.06)
+	advance()
+	task.wait(0.06)
+	strike(8, 0, 0.6)
+	task.wait(0.49)
+	advance()
+	task.wait(0.06)
+	strike(8, 0, 0.6)
+	task.wait(0.27)
+	advance()
+	task.wait(0.06)
+	strike(8, 0, 0.6)
+
+	-- reap@2.17: release the pin so the knockback lands, then the reap knocks back and
+	-- heals.
+	task.wait(0.72)
+	if pinHold and pinHold.Parent then
+		pinHold:Destroy()
+	end
+	strike(20, 15, 0.8)
+	playSound(character, ReplicatedStorage.assets.sounds.greatsword.GroundImpact)
+
+	task.wait(0.15)
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid and humanoid.Health > 0 and healPool > 0 then
+		humanoid.Health = math.min(humanoid.MaxHealth, humanoid.Health + healPool * 0.5)
+		createAfterImage(character)
+	end
+
+	task.wait(0.4)
+	SpeedService.Pop(character, "SkillSlow")
 end
 
 return module

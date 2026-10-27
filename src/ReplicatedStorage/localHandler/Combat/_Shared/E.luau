@@ -134,6 +134,9 @@ function module.OnEActivated()
 	if char:GetAttribute("Downed") then
 		return
 	end
+	if char:GetAttribute("Launched") then
+		return
+	end
 	canAttack = false
 	InputGate.Lock(cfg.server.e.windup + 0.2)
 	CooldownTracker.Register(e.cdKey, e.cdTag, e.cdTime)

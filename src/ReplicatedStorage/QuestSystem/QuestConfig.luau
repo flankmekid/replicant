@@ -3,12 +3,74 @@
 -- Every quest, keyed by quest ID: its text, type, progress goal, rewards, marker part,
 -- chain, and the class quest milestones.
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local WorldAnchors = require(ReplicatedStorage.modules.WorldAnchors)
+
 local QuestConfig = {}
+
+-- QuestConfig.Sites holds the places where a quest step is done by hand, keyed by site
+-- ID; a step waits on "Site:<id>". The client shows a site's prompt only while one of
+-- the player's quests waits on it. Night and RequiresItem must hold when it is used,
+-- and GrantsLore records a lore entry at the same time.
+QuestConfig.Sites = {
+	KenseiStone = {
+		-- Beside the Kensei tablet, not on it, so its Read prompt does not take E.
+		Position = Vector3.new(1125, 107, -200),
+		Object = "Kensei Stone",
+		Action = "Lay the crests",
+	},
+	YunaGrave = {
+		Position = Vector3.new(2509, 120, -3270),
+		Object = "Where Yuna Fell",
+		Action = "Light the Lantern",
+		Night = true,
+		NightHint = "A lantern means nothing in daylight. Come back after dark.",
+		RequiresItem = "Lantern",
+		GrantsLore = "yuna_note",
+	},
+	YunaLantern = {
+		-- The same place as YunaGrave, so it follows that anchor.
+		Anchor = "YunaGrave",
+		Position = Vector3.new(2509, 120, -3270),
+		Object = "Where Yuna Fell",
+		Action = "Tend the light",
+		Night = true,
+		NightHint = "Come back after dark.",
+		RequiresItem = "Lantern",
+	},
+}
+
+-- QuestConfig.SitePosition() - get where a quest site is
+-- @siteId: a key in QuestConfig.Sites
+--
+-- The part workspace.WorldAnchors.QuestSites.<Anchor or siteId> places the site, so it
+-- can be moved in Studio; the site's Position is the default.
+--
+-- Return: the position.
+function QuestConfig.SitePosition(siteId: string): Vector3
+	local site = QuestConfig.Sites[siteId]
+	return WorldAnchors.Position("QuestSites", site.Anchor or siteId, site.Position)
+end
 
 -- QuestConfig.Quests holds every quest, keyed by quest ID. TargetPartName is the name
 -- of the Workspace part that the quest marker points at.
+--
+-- Giver and TurnIn are paths from Workspace to the NPC (or its dialogue prompt) that
+-- starts the quest and the one that ends it. The dialogue runs on the client, so the
+-- server starts or completes a quest for a client only when the player stands near
+-- that NPC. A quest without a TurnIn cannot be completed by the client at all: the
+-- server completes it (kills, pickups, attuning).
+--
+-- Steps is the text of each step, keyed by the progress at that step. StepTargets
+-- moves the quest marker per step (a Workspace part name, or false for no marker).
+-- StepEvents names the world event that finishes a step, and StepChance gives the step
+-- a chance per event (a drop); see QuestManager.Signal. Cooldown, in seconds, makes a
+-- repeatable quest a daily one. XPReward goes to the weapon in hand, and LoreReward
+-- records lore entries.
 QuestConfig.Quests = {
 	["ArcQuest1"] = {
+		Giver = { "DialoguePrompts", "ArcTutorial" },
 		Title = "Onto Thronvast.",
 		Description = "Attune to the spire in Eclipsaris Isle.",
 		Type = "Main",
@@ -19,6 +81,7 @@ QuestConfig.Quests = {
 		NextQuest = nil,
 	},
 	["Samurai3"] = {
+		Giver = { "Samurai3" },
 		Title = "Honor the Fallen",
 		Description = "Kill 5 Corrupted Samurai in the ruins of the town.",
 		Type = "Side",
@@ -29,6 +92,7 @@ QuestConfig.Quests = {
 		NextQuest = nil,
 	},
 	["Knight1"] = {
+		Giver = { "KnightQuest" },
 		Title = "The Fallen Garrison",
 		Description = "Eliminate 5 Corrupted Knights.",
 		Type = "Side",
@@ -39,6 +103,8 @@ QuestConfig.Quests = {
 		Repeatable = true,
 	},
 	["Delivery1"] = {
+		Giver = { "DialoguePrompts", "Aldric" },
+		TurnIn = { "DialoguePrompts", "DeliveryNPCs", "Nessa" },
 		Title = "Aldric's Run",
 		Description = "Deliver the package to Nessa at the Proving Grounds.",
 		Type = "Side",
@@ -49,6 +115,8 @@ QuestConfig.Quests = {
 		Repeatable = true,
 	},
 	["Delivery2"] = {
+		Giver = { "DialoguePrompts", "Aldric" },
+		TurnIn = { "DialoguePrompts", "DeliveryNPCs", "O-Ren" },
 		Title = "Aldric's Run",
 		Description = "Deliver the package to O-Ren in Ashenmere.",
 		Type = "Side",
@@ -59,6 +127,8 @@ QuestConfig.Quests = {
 		Repeatable = true,
 	},
 	["Delivery3"] = {
+		Giver = { "DialoguePrompts", "Aldric" },
+		TurnIn = { "DialoguePrompts", "DeliveryNPCs", "Wick" },
 		Title = "Aldric's Run",
 		Description = "Deliver the package to Wick at the Verdant Wound.",
 		Type = "Side",
@@ -70,13 +140,16 @@ QuestConfig.Quests = {
 	},
 
 	["SidurguErrand"] = {
+		Giver = { "DialoguePrompts", "Sidurgu" },
+		TurnIn = { "DialoguePrompts", "Sidurgu" },
 		Title = "Something Left Behind",
 		Description = "Retrieve the void fragment from the Chasm.",
 		Type = "Main",
 		MaxProgress = 2,
 		LiturgyReward = 0,
 		TargetPartName = "SidurguShardMarker",
-		NextQuest = nil,
+		StepTargets = { [0] = "SidurguShardMarker", [1] = "SidurguMarker" },
+		NextQuest = "VoidStory2",
 		Prerequisite = nil,
 		Repeatable = false,
 		ClassQuest = false,
@@ -88,6 +161,8 @@ QuestConfig.Quests = {
 	},
 
 	["Lantern"] = {
+		Giver = { "DialoguePrompts", "QuestPrompts", "LanternQuest" },
+		TurnIn = { "DialoguePrompts", "QuestPrompts", "LanternQuest" },
 		Title = "Find Yuna",
 		Description = "Look for the whereabouts of Yuna, Saru's dear friend.",
 		Type = "Side",
@@ -102,6 +177,371 @@ QuestConfig.Quests = {
 		Steps = {
 			[0] = "Look for Yuna.",
 			[1] = "Tell Saru the bad news.",
+		},
+	},
+
+	-- The Void storyline. SidurguErrand is its first chapter.
+
+	["VoidStory2"] = {
+		Giver = { "DialoguePrompts", "Sidurgu" },
+		TurnIn = { "DialoguePrompts", "Sidurgu" },
+		Title = "The Slowing",
+		Description = "The rifts are opening more often than the Void should allow. Sidurgu wants to know what comes through them.",
+		Type = "Main",
+		MaxProgress = 2,
+		LiturgyReward = 1500,
+		ShardReward = 20,
+		TargetPartName = "SidurguMarker",
+		StepTargets = { [0] = false, [1] = "SidurguMarker" },
+		StepEvents = { [0] = "RiftCleared" },
+		Steps = {
+			[0] = "Clear a Void Rift: slay its Warden or seal its cache.",
+			[1] = "Bring what you found to Sidurgu.",
+		},
+		Prerequisite = "SidurguErrand",
+		NextQuest = "VoidStory3",
+		Repeatable = false,
+	},
+	["VoidStory3"] = {
+		Giver = { "DialoguePrompts", "Sidurgu" },
+		TurnIn = { "DialoguePrompts", "Sidurgu" },
+		Title = "The Silent Camp",
+		Description = "The Warden wore a Voidwalker's sigil. Find the Voidwalkers' camp east of Redmore and learn what they are doing.",
+		Type = "Main",
+		MaxProgress = 3,
+		LiturgyReward = 2500,
+		ShardReward = 30,
+		TargetPartName = "VoidwalkerCampMarker",
+		StepTargets = { [0] = "VoidwalkerCampMarker", [1] = false, [2] = "SidurguMarker" },
+		StepEvents = { [0] = "Lore:vw_orders", [1] = "MerchantTalk" },
+		Steps = {
+			[0] = "Search the Voidwalker camp east of Redmore for their orders.",
+			[1] = "Ask the Void Merchant who sells her the shards. She trades only at night.",
+			[2] = "Tell Sidurgu what the Voidwalkers are planning.",
+		},
+		Prerequisite = "VoidStory2",
+		NextQuest = "VoidStory4",
+		Repeatable = false,
+	},
+	["VoidStory4"] = {
+		Giver = { "DialoguePrompts", "Sidurgu" },
+		TurnIn = { "DialoguePrompts", "Sidurgu" },
+		Title = "The Hollow Crown",
+		Description = "Hierophant Caelis has gone to the Spire of the Azim to break the seal over the King's ruin. Stop her.",
+		Type = "Main",
+		MaxProgress = 2,
+		LiturgyReward = 5000,
+		ShardReward = 60,
+		TitleReward = "the Voidwalker",
+		RewardItems = { "AshenWatcher", "AbyssalHelmet" },
+		TargetPartName = "HollowCrownMarker",
+		StepTargets = { [0] = "HollowCrownMarker", [1] = "SidurguMarker" },
+		StepEvents = { [0] = "HollowCrown" },
+		Steps = {
+			[0] = "Stop Hierophant Caelis at the Spire of the Azim.",
+			[1] = "Return to Sidurgu.",
+		},
+		Prerequisite = "VoidStory3",
+		NextQuest = nil,
+		Repeatable = false,
+	},
+
+	-- The Oni's trial. MaraTrialServer gives it once the player knows all three Shackles
+	-- skills, and his altar finishes it.
+
+	["MaraTrial"] = {
+		Title = "Trial of the Mara",
+		Description = "You know every lesson of the Shackles. The Oni will show you what they are for: call him at the altar beside his dojo, and make him yield.",
+		Type = "Side",
+		MaxProgress = 1,
+		LiturgyReward = 4000,
+		ShardReward = 30,
+		XPReward = 500,
+		TitleReward = "Asura",
+		RewardItems = { "AsuraArmor" },
+		TargetPartName = "MaraAltarMarker",
+		Steps = { [0] = "Make the Oni yield at the altar beside his dojo." },
+		StepEvents = { [0] = "MaraTrial" },
+		Repeatable = false,
+		NextQuest = nil,
+	},
+
+	-- Fort Dusk, part 2. Karu gives these after Knight1.
+
+	["FortDusk2"] = {
+		Giver = { "KnightQuest" },
+		TurnIn = { "KnightQuest" },
+		Title = "The Castellan's Watch",
+		Description = "Karu says the Castellan never left his post. Find out what became of him, and put him to rest.",
+		Type = "Main",
+		MaxProgress = 3,
+		LiturgyReward = 3000,
+		ShardReward = 20,
+		XPReward = 400,
+		LoreReward = { "karu_account" },
+		TargetPartName = "FortDuskMarker",
+		Prerequisite = "Knight1",
+		Repeatable = false,
+		Steps = {
+			[0] = "Find Castellan Hadrien's last orders inside Fort Dusk.",
+			[1] = "Put the Fallen Castellan to rest in the fort.",
+			[2] = "Bring the Castellan's sigil to Karu.",
+		},
+		StepEvents = {
+			[0] = "Lore:order_orders",
+			[1] = "FallenCastellan",
+		},
+		StepTargets = {
+			[0] = "FortDuskMarker",
+			[1] = "CastellanMarker",
+			[2] = "KaruMarker",
+		},
+	},
+	["FortDuskDaily"] = {
+		Giver = { "KnightQuest" },
+		TurnIn = { "KnightQuest" },
+		Title = "The Order's Debt",
+		Description = "The Master Knights still walk the roads around Fort Dusk. Karu wants one fewer of them each day.",
+		Type = "Side",
+		MaxProgress = 2,
+		LiturgyReward = 1200,
+		ShardReward = 8,
+		XPReward = 150,
+		Cooldown = 72000,
+		Prerequisite = "FortDusk2",
+		Repeatable = true,
+		Steps = {
+			[0] = "Defeat a Master Knight.",
+			[1] = "Return to Karu.",
+		},
+		StepEvents = {
+			[0] = "Kill:MasterKnight",
+		},
+		StepTargets = {
+			[0] = false,
+			[1] = "KaruMarker",
+		},
+	},
+
+	-- Ashenmere. The Trembling Samurai gives these after Samurai3.
+
+	["AshenCrests"] = {
+		Giver = { "Samurai3" },
+		TurnIn = { "Samurai3" },
+		Title = "Crests of the Fallen",
+		Description = "The Trembling Samurai wants his brothers' clan crests laid at the Kensei stone, where the clan once swore its oaths.",
+		Type = "Main",
+		MaxProgress = 5,
+		LiturgyReward = 2500,
+		ShardReward = 15,
+		XPReward = 350,
+		LoreReward = { "samurai_poem" },
+		TargetPartName = "CorruptedSamurai",
+		Prerequisite = "Samurai3",
+		Repeatable = false,
+		Steps = {
+			[0] = "Take clan crests from the Corrupted Samurai (0/3)",
+			[1] = "Take clan crests from the Corrupted Samurai (1/3)",
+			[2] = "Take clan crests from the Corrupted Samurai (2/3)",
+			[3] = "Lay the crests at the Kensei stone in the ruined village.",
+			[4] = "Return to the Trembling Samurai.",
+		},
+		StepEvents = {
+			[0] = "Kill:SamuraiEnemy",
+			[1] = "Kill:SamuraiEnemy",
+			[2] = "Kill:SamuraiEnemy",
+			[3] = "Site:KenseiStone",
+		},
+		StepTargets = {
+			[0] = "CorruptedSamurai",
+			[1] = "CorruptedSamurai",
+			[2] = "CorruptedSamurai",
+			[3] = "KenseiStoneMarker",
+			[4] = "TremblingSamuraiMarker",
+		},
+		StepChance = {
+			[0] = 0.5,
+			[1] = 0.5,
+			[2] = 0.5,
+		},
+	},
+	["AshenCrestsDaily"] = {
+		Giver = { "Samurai3" },
+		TurnIn = { "Samurai3" },
+		Title = "Crests for the Dead",
+		Description = "There are always more crests in the ruins. The Trembling Samurai keeps every one.",
+		Type = "Side",
+		MaxProgress = 4,
+		LiturgyReward = 1000,
+		ShardReward = 8,
+		XPReward = 150,
+		Cooldown = 72000,
+		Prerequisite = "AshenCrests",
+		Repeatable = true,
+		Steps = {
+			[0] = "Take clan crests from the Corrupted Samurai (0/3)",
+			[1] = "Take clan crests from the Corrupted Samurai (1/3)",
+			[2] = "Take clan crests from the Corrupted Samurai (2/3)",
+			[3] = "Return to the Trembling Samurai.",
+		},
+		StepEvents = {
+			[0] = "Kill:SamuraiEnemy",
+			[1] = "Kill:SamuraiEnemy",
+			[2] = "Kill:SamuraiEnemy",
+		},
+		StepTargets = {
+			[0] = "CorruptedSamurai",
+			[1] = "CorruptedSamurai",
+			[2] = "CorruptedSamurai",
+			[3] = "TremblingSamuraiMarker",
+		},
+		StepChance = {
+			[0] = 0.5,
+			[1] = 0.5,
+			[2] = 0.5,
+		},
+	},
+
+	-- The Verdant Wound. Wick gives these.
+
+	["WoundHeart"] = {
+		Giver = { "DialoguePrompts", "DeliveryNPCs", "Wick" },
+		TurnIn = { "DialoguePrompts", "DeliveryNPCs", "Wick" },
+		Title = "The Heart of the Wound",
+		Description = "Wick wants pieces of the golems that walk the forest. Wood, then stone, then the thing that is both.",
+		Type = "Main",
+		MaxProgress = 8,
+		LiturgyReward = 4000,
+		ShardReward = 25,
+		XPReward = 500,
+		LoreReward = { "wick_answer" },
+		TargetPartName = "WickMarker",
+		Repeatable = false,
+		Steps = {
+			[0] = "Gather heartwood from Wood Golems (0/4)",
+			[1] = "Gather heartwood from Wood Golems (1/4)",
+			[2] = "Gather heartwood from Wood Golems (2/4)",
+			[3] = "Gather heartwood from Wood Golems (3/4)",
+			[4] = "Pry a stone core from a Stone Golem (0/2)",
+			[5] = "Pry a stone core from a Stone Golem (1/2)",
+			[6] = "Bring down an Amalgam Golem.",
+			[7] = "Return to Wick.",
+		},
+		StepEvents = {
+			[0] = "Kill:WoodGolem",
+			[1] = "Kill:WoodGolem",
+			[2] = "Kill:WoodGolem",
+			[3] = "Kill:WoodGolem",
+			[4] = "Kill:StoneGolem",
+			[5] = "Kill:StoneGolem",
+			[6] = "Kill:AmalgamGolem",
+		},
+		StepTargets = {
+			[0] = false,
+			[1] = false,
+			[2] = false,
+			[3] = false,
+			[4] = "StoneGolemMarker",
+			[5] = "StoneGolemMarker",
+			[6] = "AmalgamMarker",
+			[7] = "WickMarker",
+		},
+		StepChance = {
+			[0] = 0.6,
+			[1] = 0.6,
+			[2] = 0.6,
+			[3] = 0.6,
+		},
+	},
+	["HeartwoodDaily"] = {
+		Giver = { "DialoguePrompts", "DeliveryNPCs", "Wick" },
+		TurnIn = { "DialoguePrompts", "DeliveryNPCs", "Wick" },
+		Title = "Heartwood for Wick",
+		Description = "Wick has a use for heartwood. Wick does not say what it is.",
+		Type = "Side",
+		MaxProgress = 5,
+		LiturgyReward = 1000,
+		ShardReward = 8,
+		XPReward = 150,
+		Cooldown = 72000,
+		Prerequisite = "WoundHeart",
+		Repeatable = true,
+		Steps = {
+			[0] = "Gather heartwood from Wood Golems (0/4)",
+			[1] = "Gather heartwood from Wood Golems (1/4)",
+			[2] = "Gather heartwood from Wood Golems (2/4)",
+			[3] = "Gather heartwood from Wood Golems (3/4)",
+			[4] = "Return to Wick.",
+		},
+		StepEvents = {
+			[0] = "Kill:WoodGolem",
+			[1] = "Kill:WoodGolem",
+			[2] = "Kill:WoodGolem",
+			[3] = "Kill:WoodGolem",
+		},
+		StepTargets = {
+			[0] = false,
+			[1] = false,
+			[2] = false,
+			[3] = false,
+			[4] = "WickMarker",
+		},
+		StepChance = {
+			[0] = 0.6,
+			[1] = 0.6,
+			[2] = 0.6,
+			[3] = 0.6,
+		},
+	},
+
+	-- Redmore. Saru gives these after the Lantern quest.
+
+	["Lamplighter"] = {
+		Giver = { "DialoguePrompts", "QuestPrompts", "LanternQuest" },
+		TurnIn = { "DialoguePrompts", "QuestPrompts", "LanternQuest" },
+		Title = "A Light for Yuna",
+		Description = "Saru cannot bring herself to go back. She asks you to carry the lantern to where Yuna fell, and light it after dark.",
+		Type = "Main",
+		MaxProgress = 2,
+		LiturgyReward = 2000,
+		ShardReward = 15,
+		XPReward = 250,
+		LoreReward = { "saru_vigil" },
+		TargetPartName = "YunaGraveMarker",
+		Prerequisite = "Lantern",
+		Repeatable = false,
+		Steps = {
+			[0] = "After dark, light Saru's Lantern where Yuna fell.",
+			[1] = "Tell Saru it is done.",
+		},
+		StepEvents = {
+			[0] = "Site:YunaGrave",
+		},
+		StepTargets = {
+			[0] = "YunaGraveMarker",
+			[1] = "SaruMarker",
+		},
+	},
+	["LampDaily"] = {
+		Giver = { "DialoguePrompts", "QuestPrompts", "LanternQuest" },
+		Title = "Keep the Light",
+		Description = "Saru lights a lamp on her sill each night. Someone should tend the other one.",
+		Type = "Side",
+		MaxProgress = 1,
+		LiturgyReward = 600,
+		ShardReward = 5,
+		XPReward = 100,
+		Cooldown = 72000,
+		Prerequisite = "Lamplighter",
+		Repeatable = true,
+		Steps = {
+			[0] = "After dark, tend the lantern where Yuna fell.",
+		},
+		StepEvents = {
+			[0] = "Site:YunaLantern",
+		},
+		StepTargets = {
+			[0] = "YunaGraveMarker",
 		},
 	},
 

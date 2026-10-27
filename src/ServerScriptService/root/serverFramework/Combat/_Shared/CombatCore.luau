@@ -71,18 +71,19 @@ local function computeHitstun(action, weaponName)
 	return math.max(recovery + m1Advantage, m1MinHitstun)
 end
 
--- An M2 that lands while an M1 combo is open is a combo ender. It launches the victim
--- up and away and stuns longer. Combo is 1-indexed, so 2 means at least two M1s.
+-- An M2 that lands while an M1 combo is open is a combo ender. It drives the victim
+-- back along the ground, harder than a plain M2, and stuns longer. No M2 lifts the
+-- victim: only the uppercut does. Combo is 1-indexed, so 2 means at least two M1s.
 local m2FinisherMinCombo = 2
-local m2FinisherLaunchUp = 40
-local m2FinisherLaunchBack = 20
+local m2FinisherPush = 40
+local m2FinisherPushTime = 0.3
 local m2FinisherStun = 1.2
 
--- The uppercut (slide + M1) lifts the attacker and the victim into a short hang, so the
+-- The uppercut (slide + M1) lifts the attacker and the victim into a hang, so the
 -- attacker can follow up in the air. Both get the Launched attribute for the hang, and
 -- RunM1 then uses the ground combo instead of the aerial attack. The victim is stunned
 -- and not ragdolled, because a ragdoll falls out of hitboxes.
-local launchWindow = WeaponConfig.Uppercut.HangWindow
+local UC = WeaponConfig.Uppercut
 
 local comboResetTime = 5
 local comboResetTasks = {}
@@ -103,65 +104,203 @@ local function getEquippedTool(plr)
 	return nil
 end
 
--- A strong upward burst, then a weaker lift that holds the character in the air. back
--- also pushes the character along lookVec, away from the attacker.
-local function floatUp(char, burstUp, hangUp, back, lookVec, window)
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not root then
-		return
-	end
-
-	-- Two launches must not stack their drives.
-	local old = root:FindFirstChild("JuggleForce")
-	if old then
-		old:Destroy()
-	end
-
-	local horizontal = Vector3.new(0, 0, 0)
-	if back and lookVec then
-		local flat = Vector3.new(lookVec.X, 0, lookVec.Z)
-		if flat.Magnitude > 0.01 then
-			horizontal = flat.Unit * back
-		end
-	end
-
-	local BV = Instance.new("BodyVelocity")
-	BV.Name = "JuggleForce"
-	BV.MaxForce = Vector3.new(25000, 25000, 25000)
-	BV.P = 3000
-	BV.Velocity = Vector3.new(horizontal.X, burstUp, horizontal.Z)
-	BV.Parent = root
-
-	-- The weaker lift makes the character float instead of shooting up.
-	task.delay(0.12, function()
-		if BV.Parent then
-			BV.Velocity = Vector3.new(0, hangUp, 0)
-		end
-	end)
-
-	game.Debris:AddItem(BV, window)
-end
-
--- AlignPosition replicates to the victim's own client and moves the victim there, so
--- this works without network ownership of the victim.
-local function juggleFloat(hrp, targetPos, window, responsiveness)
-	if not hrp then
-		return
-	end
+-- Holds an HRP at targetPos until the juggle ends. AlignPosition replicates to the
+-- owner's client and moves the character there, so this works without network
+-- ownership. yOnly holds the height and leaves the character free to move sideways.
+local function makeHold(hrp, targetPos, yOnly)
 	local att = Instance.new("Attachment")
-	att.Name = "UppercutApex"
+	att.Name = "JuggleHold"
 	att.Parent = hrp
 	local ap = Instance.new("AlignPosition")
+	ap.Name = "JuggleHold"
 	ap.Mode = Enum.PositionAlignmentMode.OneAttachment
 	ap.Attachment0 = att
 	ap.Position = targetPos
-	ap.MaxForce = math.huge
-	ap.Responsiveness = responsiveness
+	if yOnly then
+		ap.ForceLimitMode = Enum.ForceLimitMode.PerAxis
+		ap.MaxAxesForce = Vector3.new(0, 1e7, 0)
+	else
+		ap.MaxForce = math.huge
+	end
+	ap.Responsiveness = UC.Responsiveness
 	ap.RigidityEnabled = false
 	ap.ApplyAtCenterOfMass = true
 	ap.Parent = hrp
-	game.Debris:AddItem(ap, window)
-	game.Debris:AddItem(att, window)
+	return att, ap
+end
+
+-- The victim hangs UC.Offset studs in front of the attacker, at the shared apex height,
+-- so the follow-up M1 string reaches them.
+local function victimApex(attackerHRP, apexY)
+	local look = attackerHRP.CFrame.LookVector
+	local flat = Vector3.new(look.X, 0, look.Z)
+	flat = (flat.Magnitude > 0.001) and flat.Unit or Vector3.zero
+	local p = attackerHRP.Position + flat * UC.Offset
+	return Vector3.new(p.X, apexY, p.Z)
+end
+
+-- The juggle in progress for each attacker, and the attacker juggling each victim. The
+-- server owns the whole hang: the holds, the Launched attribute, and the timer. Each
+-- swing in the juggle holds it for its own windup, each landed hit on the victim holds
+-- it for UC.HangWindow more, and a whiff, an interrupt, a burst, or the timer ends it.
+local juggles = setmetatable({}, { __mode = "k" })
+local juggledBy = setmetatable({}, { __mode = "k" })
+
+local function endJuggle(attacker)
+	local j = juggles[attacker]
+	if not j then
+		return
+	end
+	juggles[attacker] = nil
+	if juggledBy[j.victim] == attacker then
+		juggledBy[j.victim] = nil
+	end
+
+	-- The timer thread calls this itself, so never cancel the running thread.
+	local t = j.timer
+	j.timer = nil
+	if t and t ~= coroutine.running() then
+		pcall(task.cancel, t)
+	end
+	for _, c in ipairs(j.conns) do
+		c:Disconnect()
+	end
+	j.stopWatch()
+	for _, inst in ipairs(j.holds) do
+		inst:Destroy()
+	end
+	attacker:SetAttribute("Launched", nil)
+	j.victim:SetAttribute("Launched", nil)
+end
+
+-- Keeps the juggle alive for at least duration more seconds, and the victim stunned for
+-- as long.
+local function holdJuggle(attacker, duration)
+	local j = juggles[attacker]
+	if not j then
+		return
+	end
+	local endsAt = os.clock() + duration
+	if endsAt <= j.endsAt then
+		return
+	end
+	j.endsAt = endsAt
+	if j.timer then
+		pcall(task.cancel, j.timer)
+	end
+	j.timer = task.delay(duration, function()
+		if juggles[attacker] == j then
+			endJuggle(attacker)
+		end
+	end)
+	StateHandler.SetStun(j.victim, true, duration + 0.05, hitstunStunspeed)
+end
+
+local function startJuggle(attacker, victim, attackerHRP, victimHRP, baseY)
+	endJuggle(attacker)
+	if juggledBy[victim] then
+		endJuggle(juggledBy[victim])
+	end
+
+	local apexY = baseY + UC.RiseHeight
+	local aAtt, aHold = makeHold(
+		attackerHRP,
+		Vector3.new(attackerHRP.Position.X, apexY, attackerHRP.Position.Z),
+		true
+	)
+	local vAtt, vHold = makeHold(victimHRP, victimApex(attackerHRP, apexY), false)
+
+	local j = {
+		victim = victim,
+		apexY = apexY,
+		victimHold = vHold,
+		holds = { aHold, aAtt, vHold, vAtt },
+		conns = {},
+		endsAt = 0,
+		stopWatch = function() end,
+	}
+	juggles[attacker] = j
+	juggledBy[victim] = attacker
+	attacker:SetAttribute("Launched", true)
+	victim:SetAttribute("Launched", true)
+
+	-- The air string always starts a fresh count, so it is a full chain into the spike.
+	StateHandler.SetState(attacker, "Combo", 0)
+
+	holdJuggle(attacker, UC.HangWindow)
+
+	local function stop()
+		endJuggle(attacker)
+	end
+	-- The attacker is parried, hit, or downed.
+	j.stopWatch = StateHandler.WatchInterrupt(attacker, nil, stop)
+	-- The victim bursts out, is downed, or either fighter is ragdolled, dies, or leaves.
+	table.insert(
+		j.conns,
+		victim:GetAttributeChangedSignal("Stunned"):Connect(function()
+			if not victim:GetAttribute("Stunned") then
+				stop()
+			end
+		end)
+	)
+	table.insert(
+		j.conns,
+		victim:GetAttributeChangedSignal("Downed"):Connect(function()
+			if victim:GetAttribute("Downed") then
+				stop()
+			end
+		end)
+	)
+	for _, c in ipairs({ attacker, victim }) do
+		table.insert(
+			j.conns,
+			c:GetAttributeChangedSignal("Ragdolled"):Connect(function()
+				if c:GetAttribute("Ragdolled") then
+					stop()
+				end
+			end)
+		)
+		table.insert(
+			j.conns,
+			c.AncestryChanged:Connect(function()
+				if not c.Parent then
+					stop()
+				end
+			end)
+		)
+		local hum = c:FindFirstChildOfClass("Humanoid")
+		if hum then
+			table.insert(j.conns, hum.Died:Connect(stop))
+		end
+	end
+end
+
+-- A landed air hit on the victim keeps the hang going and moves the victim back in
+-- front of the attacker, who may have turned or drifted.
+local function refreshJuggle(attacker, attackerHRP)
+	local j = juggles[attacker]
+	if not j then
+		return
+	end
+	j.victimHold.Position = victimApex(attackerHRP, j.apexY)
+	holdJuggle(attacker, UC.HangWindow)
+end
+
+-- The air combo ender and the air M2 slam the victim down and end the juggle. The
+-- attacker falls normally.
+local function spikeVictim(attacker, victim)
+	endJuggle(attacker)
+	local hrp = victim:FindFirstChild("HumanoidRootPart")
+	if hrp then
+		local BV = Instance.new("BodyVelocity")
+		BV.Name = "JuggleSpike"
+		BV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+		BV.P = 10000
+		BV.Velocity = Vector3.new(0, -UC.SpikeSpeed, 0)
+		BV.Parent = hrp
+		game.Debris:AddItem(BV, UC.SpikeLife)
+	end
+	StateHandler.SetStun(victim, true, UC.SpikeStun, hitstunStunspeed)
 end
 
 -- Hitstop freezes the animations of both fighters on every client and locks the
@@ -297,23 +436,17 @@ local function dashEff(char)
 	end
 end
 
--- A combo-ender M2 launches the victim up and back and stuns longer. RunM2 decides this
--- once per swing, and the closure keeps the decision fixed for the whole swing.
+-- A combo-ender M2 drives the victim back harder and stuns longer. RunM2 decides this
+-- once per swing, and the closure keeps the decision fixed for the whole swing. Both
+-- pushes stay on the ground.
 local function makeM2Knockback(isFinisher)
 	return function(char, targetChar, targetHRP, attackerHRP, direction, knockbackDistance)
 		if isFinisher then
 			local lookVec = attackerHRP.CFrame.LookVector
-			floatUp(
-				targetChar,
-				m2FinisherLaunchUp,
-				m2FinisherLaunchUp * 0.4,
-				m2FinisherLaunchBack,
-				lookVec,
-				0.6
-			)
+			Helper.ApplyFlatKnockback(targetChar, lookVec, m2FinisherPush, m2FinisherPushTime)
 			StateHandler.SetStun(targetChar, true, m2FinisherStun, hitstunStunspeed)
 		else
-			Helper.ApplyKnockback(targetChar, direction, knockbackDistance, 0.2)
+			Helper.ApplyFlatKnockback(targetChar, direction, knockbackDistance, 0.2)
 			StateHandler.SetStun(targetChar, true, m2Hitstun, hitstunStunspeed)
 		end
 	end
@@ -699,6 +832,16 @@ function module.RunM1(plr, cfg, opts)
 	local token = { cancelled = false, hitboxStart = nil, action = "M1" }
 	activeAttacks[char] = token
 
+	-- A swing in the juggle holds the hang through its own windup. If it misses the
+	-- victim, the juggle ends when its hitbox closes.
+	token.juggleSwing = juggles[char] ~= nil
+	if token.juggleSwing then
+		holdJuggle(char, windupDelay + 0.3)
+	end
+	-- The uppercut hangs both fighters relative to the attacker's footing at the start of
+	-- the swing, before the attacker's own hop reaches the server.
+	local swingBaseY = char.HumanoidRootPart.Position.Y
+
 	-- An M1 has armor only when WeaponConfig flags it. The clash check always reads
 	-- token.hyperArmored.
 	local hyperArmored = (cfg.guardbreak or cfg.hyperArmor) and true or false
@@ -733,6 +876,9 @@ function module.RunM1(plr, cfg, opts)
 			Helper.ResetSpeed(char)
 		end
 		AnimationHandler.StopAnim(char, "ALL")
+		if token.juggleSwing then
+			endJuggle(char)
+		end
 		finish()
 	end
 
@@ -742,9 +888,10 @@ function module.RunM1(plr, cfg, opts)
 	setTrail(char, cfg.trailBlade, true)
 
 	-- Running and Sliding are client-set attributes and do not replicate, so the movement
-	-- state comes from opts.subType. Freefall is read here, because Humanoid states
-	-- replicate. A Launched player is in Freefall during the juggle but gets the ground
-	-- combo, the same as on the client.
+	-- state comes from opts.subType. The server does not second-guess an airborne swing
+	-- from Freefall: around a juggle the client and the server see Launched at different
+	-- times, and a Freefall check turned the client's combo M1 into an air attack. A
+	-- Launched player gets the ground combo, the same as on the client.
 	local subType = opts.subType
 	local launched = char:GetAttribute("Launched")
 	local extraAtk = 0
@@ -752,9 +899,7 @@ function module.RunM1(plr, cfg, opts)
 		extraAtk = 0
 	elseif subType == "Lunge" then
 		extraAtk = 6
-	elseif
-		subType == "AirLunge" or (char.Humanoid:GetState() == Enum.HumanoidStateType.Freefall)
-	then
+	elseif subType == "AirLunge" then
 		extraAtk = 7
 	elseif subType == "Uppercut" then
 		extraAtk = 8
@@ -868,8 +1013,9 @@ function module.RunM1(plr, cfg, opts)
 	-- Decided once and captured by the knockback closure, so it is fixed for the swing.
 	local isUppercut = (extraAtk == 8)
 
-	-- The attacker rises only when the uppercut connects, in m1Knockback. A whiffed
-	-- uppercut is a normal M1 that can be punished.
+	-- The juggle starts only when the uppercut connects, in m1Knockback. A whiffed
+	-- uppercut is a normal M1 that can be punished: the attacker's client hop is small and
+	-- lands at once.
 
 	-- Only plain M1 hits use this. The uppercut and the combo-5 finisher have their own
 	-- stuns.
@@ -883,44 +1029,17 @@ function module.RunM1(plr, cfg, opts)
 		direction,
 		knockbackDistance
 	)
-		if isUppercut then
-			-- Move the victim to the apex height of the attacker, UC.Offset studs in front of
-			-- the attacker, so the follow-up M1 string reaches them.
-			local UC = WeaponConfig.Uppercut
-			local thrp = ktargetChar:FindFirstChild("HumanoidRootPart")
-			local look = kattackerHRP.CFrame.LookVector
-			local flat = Vector3.new(look.X, 0, look.Z)
-			flat = (flat.Magnitude > 0.001) and flat.Unit or Vector3.new(0, 0, 0)
-			if thrp then
-				local apex = Vector3.new(
-					kattackerHRP.Position.X + flat.X * UC.Offset,
-					thrp.Position.Y + UC.RiseHeight,
-					kattackerHRP.Position.Z + flat.Z * UC.Offset
-				)
-				juggleFloat(thrp, apex, UC.HangWindow, UC.Responsiveness)
+		local j = juggles[kchar]
+		if isUppercut and not j then
+			startJuggle(kchar, ktargetChar, kattackerHRP, ktargetHRP, swingBaseY)
+		elseif j and j.victim == ktargetChar then
+			-- No knockback in the air: its BodyVelocity fights the hold and drops the victim.
+			token.hitJuggleVictim = true
+			if StateHandler.GetState(kchar, "Combo") == maxCombo then
+				spikeVictim(kchar, ktargetChar)
+			else
+				refreshJuggle(kchar, kattackerHRP)
 			end
-			ktargetChar:SetAttribute("Launched", true)
-			task.delay(launchWindow, function()
-				if ktargetChar then
-					ktargetChar:SetAttribute("Launched", nil)
-				end
-			end)
-			StateHandler.SetStun(ktargetChar, true, launchWindow, hitstunStunspeed)
-
-			-- This runs only on a connect. The attacker gets Launched so the follow-up reads as
-			-- the ground combo, and the attacker's own client performs the rise.
-			kchar:SetAttribute("Launched", true)
-			task.delay(launchWindow, function()
-				if kchar then
-					kchar:SetAttribute("Launched", nil)
-				end
-			end)
-			ReplicateRemote:FireClient(plr, {
-				Type = "Combat",
-				Action = "M1",
-				Func = "UppercutRise",
-				FolderName = getEquippedTool(plr),
-			}, kchar)
 		elseif StateHandler.GetState(kchar, "Combo") == maxCombo then
 			Helper.ApplyKnockback(ktargetChar, direction, knockbackDistance * 2, 0.2)
 			StateHandler.SetStun(ktargetChar, true, 0.5, hitstunStunspeed)
@@ -948,6 +1067,10 @@ function module.RunM1(plr, cfg, opts)
 		StateHandler.SetState(char, "Recovery", true, 0.25)
 		if not token.didHit then
 			StateHandler.SetState(char, "CantAnything", true, m1eWhiffRecovery)
+		end
+		-- A juggle swing that missed the victim drops both fighters.
+		if token.juggleSwing and not token.hitJuggleVictim then
+			endJuggle(char)
 		end
 		-- Release the slow 0.2 seconds after the 0.25-second recovery. Running attacks never
 		-- took the slow.
@@ -1015,11 +1138,27 @@ function module.RunM2(plr, cfg, opts)
 	-- Decide once, before the swing starts, whether this M2 is a combo ender.
 	local comboNow = StateHandler.GetState(char, "Combo")
 	local isFinisher = (type(comboNow) == "number" and comboNow >= m2FinisherMinCombo)
-	local m2Knockback = makeM2Knockback(isFinisher)
+	local groundKnockback = makeM2Knockback(isFinisher)
 
 	local token = { cancelled = false, hitboxStart = nil, action = "M2" }
 	activeAttacks[char] = token
 	playerM2Debounces[plr] = true
+
+	-- An M2 in the juggle spikes the victim down. It holds the hang through its windup,
+	-- and a miss drops both fighters, the same as an M1.
+	token.juggleSwing = juggles[char] ~= nil
+	if token.juggleSwing then
+		holdJuggle(char, WINDUP_DELAY + hitboxDuration + 0.1)
+	end
+	local function m2Knockback(kchar, ktargetChar, ...)
+		local j = juggles[kchar]
+		if token.juggleSwing and j and j.victim == ktargetChar then
+			token.hitJuggleVictim = true
+			spikeVictim(kchar, ktargetChar)
+		else
+			groundKnockback(kchar, ktargetChar, ...)
+		end
+	end
 
 	-- Every M2 is a guard break and has armor. With the HyperArmor attribute, SetStun
 	-- does nothing on this character, so a hit still deals damage but does not stop the
@@ -1087,8 +1226,9 @@ function module.RunM2(plr, cfg, opts)
 		if token.cancelled then
 			return
 		end
+		-- No dash in the juggle: the victim is already in reach, and the dash overshoots.
 		local m2Speed, m2Life = DashConfig.Get("M2", m2Weapon)
-		if m2Speed then
+		if m2Speed and not token.juggleSwing then
 			local BV = Instance.new("BodyVelocity", char.HumanoidRootPart)
 			BV.MaxForce = Vector3.new(25000, 0, 25000)
 			BV.Velocity = char.HumanoidRootPart.CFrame.lookVector * m2Speed
@@ -1129,6 +1269,9 @@ function module.RunM2(plr, cfg, opts)
 			NewShield:Destroy()
 		end
 		AnimationHandler.StopAnim(char, "ALL")
+		if token.juggleSwing then
+			endJuggle(char)
+		end
 		finish()
 		task.delay(postCooldown, function()
 			playerM2Debounces[plr] = nil
@@ -1189,6 +1332,10 @@ function module.RunM2(plr, cfg, opts)
 		end
 		StateHandler.SetState(char, "Recovery", true, endlag + 0.1)
 
+		if token.juggleSwing and not token.hitJuggleVictim then
+			endJuggle(char)
+		end
+
 		finish()
 	end)
 
@@ -1216,7 +1363,8 @@ function module.RunE(plr, cfg, opts)
 		return
 	end
 
-	if activeAttacks[char] then
+	-- E is not a juggle option. Only M1 and M2 work in the air hang.
+	if activeAttacks[char] or juggles[char] then
 		ReplicateRemote:FireClient(plr, {
 			Type = "Combat",
 			Action = "E",
@@ -1356,6 +1504,9 @@ function module.RunE(plr, cfg, opts)
 end
 
 Players.PlayerRemoving:Connect(function(plr)
+	if plr.Character then
+		endJuggle(plr.Character)
+	end
 	playerM2Debounces[plr] = nil
 	if comboResetTasks[plr] then
 		task.cancel(comboResetTasks[plr])

@@ -15,6 +15,8 @@ local HitbloxClass = require(ReplicatedStorage.modules.hitboxClass)
 local dmgModule = require(ServerScriptService.modules.damageCalculator)
 local DownedManager = require(ServerScriptService.modules.DownedManager)
 local ParryService = require(ServerScriptService.modules.parryService)
+local IchorDrops = require(ServerScriptService.modules.IchorDrops)
+local PartyService = require(ServerScriptService.modules.PartyService)
 
 local MobAI = {}
 
@@ -25,6 +27,8 @@ local updateRate = 0.1
 local moveUpdateRate = 0.3
 local losUpdateRate = 0.5
 local searchDuration = 10
+-- Studs from a kill within which party members share its quest credit.
+local partyCreditRadius = 150
 local searchWalkSpeedMult = 0.65
 local detectionFreezeTime = 0.25
 
@@ -572,12 +576,25 @@ local function onDeath(mob)
 		if qm and cfg.QuestId then
 			qm.IncrementProgress(topDealer, cfg.QuestId, 1)
 		end
+		-- Kill steps of quests, such as heartwood from Wood Golems (StepEvents "Kill:<mob>").
+		if qm then
+			qm.Signal(topDealer, "Kill:" .. mob.Name)
+			-- Party members close by get the quest credit too.
+			local deathAt = mob.Model.PrimaryPart.Position
+			for _, ally in ipairs(PartyService.MembersNear(topDealer, deathAt, partyCreditRadius)) do
+				if cfg.QuestId then
+					qm.IncrementProgress(ally, cfg.QuestId, 1)
+				end
+				qm.Signal(ally, "Kill:" .. mob.Name)
+			end
+		end
 		if cfg.ItemDrop and math.random() <= (cfg.ItemDropChance or 0) then
 			local irm = _G.ItemRewardManager
 			if irm then
 				irm.GiveReward(topDealer, cfg.ItemDrop)
 			end
 		end
+		IchorDrops.Grant(topDealer, cfg, mob.Model.PrimaryPart.Position)
 	end
 
 	mob.Dead = true
@@ -598,6 +615,59 @@ local function onDeath(mob)
 	task.wait(math.max(0, cfg.RespawnTime - 5))
 	if mob.Respawn then
 		mob:Respawn()
+	end
+end
+
+local function emitSpawnFX(model)
+	local template = game.ReplicatedStorage.assets.FX:FindFirstChild("NPCSpawnParticle")
+	if not template or not model.PrimaryPart then
+		return
+	end
+	local emitter = template.Main.partic:Clone()
+	emitter.Parent = model.PrimaryPart
+	emitter:Emit(20)
+	game.Debris:AddItem(emitter, 4)
+end
+
+-- MobAI.IsEngaged() - check if a mob is fighting or hunting a player
+-- @mob: the mob object
+--
+-- Return: true while the mob chases, searches, or attacks.
+function MobAI.IsEngaged(mob): boolean
+	return mob.State == "CHASE" or mob.State == "SEARCH" or mob.IsAttacking == true
+end
+
+-- MobAI.Despawn() - remove a living mob without a death
+-- @mob: the mob object
+--
+-- Gives no rewards and never calls Respawn. MobServer uses it to swap the mobs of a
+-- spawner when the period changes.
+--
+-- Return: nothing.
+function MobAI.Despawn(mob)
+	if mob.Dead then
+		return
+	end
+	mob.Dead = true
+	MobAI.Unregister(mob)
+	if mob.AttackTokenTarget and mob.AttackTokenTarget.Parent then
+		releaseAttackToken(mob.AttackTokenTarget)
+	end
+	mob.AttackTokenTarget = nil
+
+	local model = mob.Model
+	if model and model.Parent then
+		emitSpawnFX(model)
+		for _, part in ipairs(model:GetDescendants()) do
+			if part:IsA("BasePart") then
+				part.Anchored = true
+			end
+		end
+		task.delay(0.5, function()
+			if model.Parent then
+				model:Destroy()
+			end
+		end)
 	end
 end
 

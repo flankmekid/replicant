@@ -1,9 +1,9 @@
 --!strict
 -- SPDX-License-Identifier: MIT
 --
--- Owns the server time of day and the moon phase. It writes Lighting.ClockTime and the
--- Sky's MoonTextureId, which replicate on their own. DayNightClient blends the mood
--- on the client.
+-- Owns the server time of day and the moon phase. It writes Lighting.ClockTime, the
+-- Sky's MoonTextureId, and the MoonPhaseIndex, IsNight, and IsFullMoon attributes on
+-- Lighting, which replicate on their own. DayNightClient blends the mood on the client.
 
 local Lighting = game:GetService("Lighting")
 local RunService = game:GetService("RunService")
@@ -39,8 +39,8 @@ local function progressToClock(p: number): number
 end
 
 local startTick = os.clock()
-local lastWasNight = false
-local phaseIndex = 1
+local phaseIndex = 0
+local isNight = false
 
 local sky = Lighting:FindFirstChildOfClass("Sky")
 local function applyMoon()
@@ -50,22 +50,39 @@ local function applyMoon()
 	end
 end
 
--- Clients read the phase, for example to brighten a full moon a little.
-Lighting:SetAttribute("MoonPhaseIndex", phaseIndex)
+-- The phase is a function of the elapsed time, not a counter, so a CycleOffset jump
+-- lands on the right phase. It advances at each nightfall, and the first night of a
+-- server is the second phase.
+local function phaseAt(elapsed: number): number
+	local nightfalls = math.floor((elapsed - dayFraction * cycleSeconds) / cycleSeconds) + 1
+	return (nightfalls % #moonPhases) + 1
+end
+
+-- Clients read the phase, for example to brighten a full moon a little. WorldEvents
+-- reads IsNight and IsFullMoon.
 Lighting:SetAttribute("MoonPhaseCount", #moonPhases)
-applyMoon()
 
+-- CycleOffset (seconds, on this script) moves the clock forward for testing. Only the
+-- server and Studio can set it.
 RunService.Heartbeat:Connect(function()
-	local elapsed = os.clock() - startTick
+	local elapsed = os.clock() - startTick + (script:GetAttribute("CycleOffset") or 0)
 	local p = (elapsed % cycleSeconds) / cycleSeconds
-	local clock = progressToClock(p)
-	Lighting.ClockTime = clock
+	Lighting.ClockTime = progressToClock(p)
 
-	local isNight = p >= dayFraction
-	if isNight and not lastWasNight then
-		phaseIndex = (phaseIndex % #moonPhases) + 1
+	local newPhase = phaseAt(elapsed)
+	if newPhase ~= phaseIndex then
+		phaseIndex = newPhase
 		Lighting:SetAttribute("MoonPhaseIndex", phaseIndex)
 		applyMoon()
 	end
-	lastWasNight = isNight
+
+	local newIsNight = p >= dayFraction
+	if newIsNight ~= isNight or Lighting:GetAttribute("IsNight") == nil then
+		isNight = newIsNight
+		Lighting:SetAttribute("IsNight", isNight)
+	end
+	local fullMoon = isNight and phaseIndex == 1
+	if Lighting:GetAttribute("IsFullMoon") ~= fullMoon then
+		Lighting:SetAttribute("IsFullMoon", fullMoon)
+	end
 end)

@@ -53,6 +53,7 @@ function module.OnEActivated()
 		or char:GetAttribute("Sliding")
 		or char:GetAttribute("M1")
 		or char:GetAttribute("M2")
+		or char:GetAttribute("Launched")
 	then
 		return
 	end

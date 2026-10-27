@@ -17,6 +17,8 @@ local SpireRemote = ReplicatedStorage.SpireSystem:WaitForChild("SpireAction")
 local SpireUpdate = ReplicatedStorage.SpireSystem:WaitForChild("SpireUpdate")
 local ArmorAction = ReplicatedStorage.SpireSystem:WaitForChild("ArmorAction")
 local ArmorConfig = require(ReplicatedStorage.modules:WaitForChild("ArmorConfig"))
+-- VoidShopClient draws the Void tab. This script opens it and closes it with the rest.
+local LocalShop = ReplicatedStorage:WaitForChild("VoidShop"):WaitForChild("LocalShop")
 
 local player = Players.LocalPlayer
 local PlayerGui = player:WaitForChild("PlayerGui")
@@ -165,7 +167,7 @@ local function buildRestGui()
 	restPanel.Name = "RestPanel"
 	restPanel.AnchorPoint = Vector2.new(0, 0.5)
 	restPanel.Position = UDim2.new(0.04, 0, 0.5, 0)
-	restPanel.Size = UDim2.new(0, 240, 0, 380)
+	restPanel.Size = UDim2.new(0, 240, 0, 430)
 	restPanel.BackgroundColor3 = Color3.fromRGB(18, 15, 10)
 	restPanel.BackgroundTransparency = 0.08
 	restPanel.BorderSizePixel = 0
@@ -209,8 +211,9 @@ local function buildRestGui()
 	local levelBtn = makeButton(list, "Level Up", 2)
 	local spellbookBtn = makeButton(list, "Spellbook", 3)
 	local armoryBtn = makeButton(list, "Armory", 4)
-	local respecBtn = makeButton(list, "Respec", 5)
-	local leaveBtn = makeButton(list, "Leave", 6)
+	local voidBtn = makeButton(list, "Void", 5)
+	local respecBtn = makeButton(list, "Respec", 6)
+	local leaveBtn = makeButton(list, "Leave", 7)
 	leaveBtn.BackgroundColor3 = Color3.fromRGB(50, 24, 18)
 
 	travelBtn.MouseButton1Click:Connect(function()
@@ -224,6 +227,14 @@ local function buildRestGui()
 	end)
 	armoryBtn.MouseButton1Click:Connect(function()
 		openArmoryPanel()
+	end)
+	voidBtn.MouseButton1Click:Connect(function()
+		for _, panel in ipairs({ statPanel, spellPanel, armoryPanel }) do
+			if panel then
+				panel.Visible = false
+			end
+		end
+		LocalShop:Fire("Open", "Spire")
 	end)
 	respecBtn.MouseButton1Click:Connect(function()
 		doRespec()
@@ -978,6 +989,7 @@ refreshSpellbookPanel = function(snap)
 end
 
 openSpellbookPanel = function()
+	LocalShop:Fire("Close", "Spire")
 	if not spellPanel then
 		buildSpellbookPanel()
 	end
@@ -1090,6 +1102,19 @@ local function refreshArmoryButtons()
 	if not armorySelected or not armorySnapshot then
 		return
 	end
+
+	-- A Void armor the player does not own can be looked at, not worn.
+	local selectedInfo = armorySnapshot.armors[armorySelected]
+	if selectedInfo and selectedInfo.Locked then
+		for _, button in ipairs({ armoryEquipBtn, armoryTransmogBtn }) do
+			button.AutoButtonColor = false
+			button.BackgroundColor3 = colorBtnNormal
+			button.TextColor3 = colorMuted
+		end
+		armoryEquipBtn.Text = "Locked"
+		armoryTransmogBtn.Text = selectedInfo.ShardCost .. " Void Shards"
+		return
+	end
 	local isStats = (armorySnapshot.currentArmor == armorySelected)
 	local vanity = armorySnapshot.currentVanity or armorySnapshot.currentArmor
 	local isVanity = (vanity == armorySelected)
@@ -1139,7 +1164,9 @@ local function selectArmor(armorName)
 		info.HPBuff or 1,
 		info.DefBuff or 1,
 		info.DmgBuff or 1
-	)
+	) .. (if info.Locked
+		then "\n\nSold for Void Shards by the\nVoid Merchant and the Void tab."
+		else "")
 	ensureArmoryStand()
 	dressStand(armorName)
 	refreshArmoryButtons()
@@ -1290,7 +1317,10 @@ buildArmoryPanel = function()
 	tc.Parent = armoryTransmogBtn
 
 	armoryEquipBtn.MouseButton1Click:Connect(function()
-		if not armorySelected then
+		local selectedInfo = armorySelected
+			and armorySnapshot
+			and armorySnapshot.armors[armorySelected]
+		if not armorySelected or (selectedInfo and selectedInfo.Locked) then
 			return
 		end
 		local snap = ArmorAction:InvokeServer("Equip", armorySelected)
@@ -1301,7 +1331,10 @@ buildArmoryPanel = function()
 		end
 	end)
 	armoryTransmogBtn.MouseButton1Click:Connect(function()
-		if not armorySelected then
+		local selectedInfo = armorySelected
+			and armorySnapshot
+			and armorySnapshot.armors[armorySelected]
+		if not armorySelected or (selectedInfo and selectedInfo.Locked) then
 			return
 		end
 		local snap = ArmorAction:InvokeServer("Transmog", armorySelected)
@@ -1371,9 +1404,53 @@ refreshArmoryPanel = function(snap)
 
 		armoryListButtons[name] = btn
 	end
+
+	-- The Void armors the player can still buy, dimmed, so they can be seen on the stand.
+	for i, name in ipairs((snap and snap.locked) or {}) do
+		local info = snap.armors[name]
+		local btn = Instance.new("TextButton")
+		btn.Name = name
+		btn.Size = UDim2.new(1, -4, 0, 36)
+		btn.BackgroundColor3 = colorBtnNormal
+		btn.BackgroundTransparency = 0.4
+		btn.BorderSizePixel = 0
+		btn.AutoButtonColor = false
+		btn.Text = "  "
+			.. ((info and info.DisplayName) or name)
+			.. "   ("
+			.. info.ShardCost
+			.. " shards)"
+		btn.TextColor3 = colorMuted
+		btn.TextSize = 13
+		btn.Font = Enum.Font.Merriweather
+		btn.TextXAlignment = Enum.TextXAlignment.Left
+		btn.TextTruncate = Enum.TextTruncate.AtEnd
+		btn.LayoutOrder = #owned + i
+		btn.Parent = armoryListFrame
+		local bc = Instance.new("UICorner")
+		bc.CornerRadius = UDim.new(0, 6)
+		bc.Parent = btn
+
+		btn.MouseEnter:Connect(function()
+			if armorySelected ~= name then
+				btn.BackgroundColor3 = colorBtnHover
+			end
+		end)
+		btn.MouseLeave:Connect(function()
+			if armorySelected ~= name then
+				btn.BackgroundColor3 = colorBtnNormal
+			end
+		end)
+		btn.MouseButton1Click:Connect(function()
+			selectArmor(name)
+		end)
+
+		armoryListButtons[name] = btn
+	end
 end
 
 openArmoryPanel = function()
+	LocalShop:Fire("Close", "Spire")
 	if not armoryPanel then
 		buildArmoryPanel()
 	end
@@ -1442,6 +1519,7 @@ refreshStatPanel = function(liturgy, nextCost)
 end
 
 openStatPanel = function()
+	LocalShop:Fire("Close", "Spire")
 	if not statPanel then
 		buildStatPanel()
 	end
@@ -1624,6 +1702,7 @@ beginRestLocal = function(spireId)
 end
 
 endRestLocal = function()
+	LocalShop:Fire("Close", "Spire")
 	resting = false
 	currentRestSpireId = nil
 	if restTrack then
@@ -1658,6 +1737,7 @@ requestEndRest = function()
 end
 
 openMap = function()
+	LocalShop:Fire("Close", "Spire")
 	mapOpen = true
 	selectedSpireId = nil
 	TeleportButton.Visible = false
@@ -1770,7 +1850,13 @@ local function refreshPromptLabels()
 		if part then
 			local prompt = part:FindFirstChild("AttunePrompt")
 			if prompt then
-				-- TODO: label the prompt by attunement. Nothing sets ActionText yet.
+				if resting then
+					prompt.ActionText = "Rise"
+				elseif attunedSpires[spire.Id] then
+					prompt.ActionText = "Rest"
+				else
+					prompt.ActionText = "Attune"
+				end
 			end
 		end
 	end
@@ -1826,13 +1912,16 @@ SpireUpdate.OnClientEvent:Connect(function(action, payload)
 			end
 		end
 		beginRestLocal(spireId)
+		refreshPromptLabels()
 	elseif action == "RestFailed" then
 		queueToast(tostring(payload) or "Cannot rest right now.")
 	elseif action == "RestEnded" then
 		endRestLocal()
+		refreshPromptLabels()
 	elseif action == "TeleportSuccess" then
 		-- Travel leaves the spire: the server ended the rest, so close the rest UI.
 		endRestLocal()
+		refreshPromptLabels()
 		local sound = Instance.new("Sound")
 		sound.Parent = workspace
 		sound.SoundId = "rbxassetid://133431816965147"
@@ -1847,7 +1936,10 @@ end)
 MapFrame.Visible = false
 AttunementToast.Visible = false
 
-task.spawn(setupSpirePrompts)
+task.spawn(function()
+	setupSpirePrompts()
+	refreshPromptLabels()
+end)
 
 -- On respawn, keep the new character, reload the rest animation, and end a stale rest.
 player.CharacterAdded:Connect(function(newChar)
@@ -1855,5 +1947,6 @@ player.CharacterAdded:Connect(function(newChar)
 	restTrack = nil
 	if resting then
 		endRestLocal()
+		refreshPromptLabels()
 	end
 end)

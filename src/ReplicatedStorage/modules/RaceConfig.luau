@@ -5,6 +5,9 @@
 
 local RaceConfig = {}
 
+-- After this many rolls without a Legendary race, the next roll is a Legendary race.
+RaceConfig.PityThreshold = 30
+
 -- Rarity weights for the race spin. A higher weight is more common.
 RaceConfig.Rarities = {
 	{ Name = "Common", Weight = 40, Color = Color3.fromRGB(203, 203, 203) },

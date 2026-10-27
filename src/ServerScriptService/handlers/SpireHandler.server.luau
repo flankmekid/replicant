@@ -22,6 +22,12 @@ local getSpireDef, isNearSpire
 -- or leave.
 local restingPlayers = {}
 
+-- The Void Spire tool opens the travel map away from a spire. The server owns its
+-- cooldown, so a client cannot skip it. The tool's own 60 s timer is for display only.
+local voidSpireName = "Void Spire"
+local voidSpireCooldown = 60
+local voidSpireReadyAt = {}
+
 -- Restores HP and mana to full, the same as on spawn.
 local function fullRestore(player)
 	local character = player.Character
@@ -62,6 +68,10 @@ local function beginRest(player, spireId)
 	end
 	if character:GetAttribute("InCombat") then
 		return false, "You cannot rest while in combat."
+	end
+	-- A rest takes the body out of PvP, which would make the Bearer safe.
+	if character:GetAttribute("RiftBearer") then
+		return false, "You cannot rest while bearing the Rift Cache."
 	end
 
 	local root = character:FindFirstChild("HumanoidRootPart")
@@ -128,6 +138,7 @@ end
 -- A resting player who dies loses their rest entry.
 Players.PlayerRemoving:Connect(function(player)
 	restingPlayers[player] = nil
+	voidSpireReadyAt[player] = nil
 end)
 
 getSpireDef = function(spireId)
@@ -186,6 +197,11 @@ local function teleportToSpire(player, spireId)
 		return false, "You cannot teleport while in combat."
 	end
 
+	if character:GetAttribute("RiftBearer") then
+		DataManager.AddLiturgy(player, SpireConfig.TeleportCost)
+		return false, "The Rift Cache cannot be carried through a spire."
+	end
+
 	local root = character:FindFirstChild("HumanoidRootPart")
 	if not root then
 		DataManager.AddLiturgy(player, SpireConfig.TeleportCost)
@@ -241,17 +257,40 @@ SpireRemote.OnServerEvent:Connect(function(player, action, spireId)
 		endRest(player)
 		SpireUpdate:FireClient(player, "RestEnded")
 	elseif action == "Teleport" then
-		-- The travel map opens only from the rest menu.
+		-- Travel needs a rest at a spire, or the Void Spire in the player's hand.
+		local viaVoidSpire = false
 		if not restingPlayers[player] then
-			SpireUpdate:FireClient(player, "TeleportFailed", "You must rest at a Spire to travel.")
-			return
+			local character = player.Character
+			if not (character and character:FindFirstChild(voidSpireName)) then
+				SpireUpdate:FireClient(
+					player,
+					"TeleportFailed",
+					"You must rest at a Spire to travel."
+				)
+				return
+			end
+			local readyAt = voidSpireReadyAt[player]
+			if readyAt and os.clock() < readyAt then
+				local remaining = math.ceil(readyAt - os.clock())
+				SpireUpdate:FireClient(
+					player,
+					"TeleportFailed",
+					`The Void Spire is cooling down. {remaining}s remaining.`
+				)
+				return
+			end
+			viaVoidSpire = true
 		end
 		-- Set the destination first, which works while anchored, then end the rest, so the
-		-- player arrives free to move and back in plrManager.alive.
+		-- player arrives free to move and back in plrManager.alive. endRest does nothing
+		-- for a Void Spire trip, because that player is not resting.
 		local success, err = teleportToSpire(player, spireId)
 		if not success then
 			SpireUpdate:FireClient(player, "TeleportFailed", err)
 		else
+			if viaVoidSpire then
+				voidSpireReadyAt[player] = os.clock() + voidSpireCooldown
+			end
 			endRest(player)
 			SpireUpdate:FireClient(player, "TeleportSuccess", spireId)
 		end
@@ -403,10 +442,32 @@ local function armorSnapshot(player, ok, reason)
 			end
 		end
 	end
+	-- The Void armors the player does not own yet, so the armory can show them locked,
+	-- with their price. Equip and Transmog still need ownership.
+	local locked = {}
+	for name, cfg in pairs(ArmorConfig.Armors) do
+		if cfg.ShardCost and not armors[name] then
+			table.insert(locked, name)
+			armors[name] = {
+				DisplayName = cfg.DisplayName or name,
+				HPBuff = cfg.HPBuff,
+				DefBuff = cfg.DefBuff,
+				DmgBuff = cfg.DmgBuff,
+				ShirtID = cfg.ShirtID,
+				PantsID = cfg.PantsID,
+				Locked = true,
+				ShardCost = cfg.ShardCost,
+			}
+		end
+	end
+	table.sort(locked, function(a, b)
+		return ArmorConfig.Armors[a].ShardCost < ArmorConfig.Armors[b].ShardCost
+	end)
 	return {
 		ok = ok,
 		reason = (not ok) and reason or nil,
 		owned = owned,
+		locked = locked,
 		armors = armors,
 		currentArmor = DataManager.GetCurrentArmor(player),
 		currentVanity = DataManager.GetCurrentVanity(player),

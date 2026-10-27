@@ -1,3 +1,5 @@
+-- Connected Discord-GitHub
+
 -- SPDX-License-Identifier: MIT
 --
 -- Owns race appearance and race rolls: the spin with pity, the race visuals (skin,
@@ -30,10 +32,11 @@ if not ReplicatedStorage:FindFirstChild("BarberEvent") then
 end
 local BarberEvent = ReplicatedStorage.BarberEvent
 
-local pityThreshold = 30
 local dyeCost = 1000
 local femaleTorsoId = 48112070
-local playerPity = {}
+-- Players with a roll in progress. The auto-roll calls RollRace back to back, so a
+-- second call must not start before the first one has spent its spin.
+local rolling: { [Player]: true } = {}
 
 local function WaitForData(player)
 	local timeout = 0
@@ -52,7 +55,7 @@ local function GetRandomRace(player)
 	local currentPity = DataManager.GetPity(player)
 	local forceLegendary = false
 
-	if currentPity >= pityThreshold then
+	if currentPity >= RaceConfig.PityThreshold then
 		forceLegendary = true
 	end
 
@@ -478,7 +481,7 @@ local function ApplyRacePassives(char, raceName)
 	end
 end
 
-RollRaceFunction.OnServerInvoke = function(player)
+local function rollRace(player)
 	local spins = DataManager.GetSpins(player)
 	if spins > 0 then
 		DataManager.UpdateSpins(player, -1)
@@ -496,6 +499,7 @@ RollRaceFunction.OnServerInvoke = function(player)
 		DataManager.SetFace(player, newFace)
 
 		DataManager.SetRaceStats(player, newRace, raceInfo.Stats)
+		DataManager.MarkRaceSeen(player, newRace)
 
 		-- The client reads the race stats from PlayerStats.
 		local statsFolder = player:FindFirstChild("PlayerStats")
@@ -553,6 +557,24 @@ RollRaceFunction.OnServerInvoke = function(player)
 		return "NoSpins"
 	end
 end
+
+RollRaceFunction.OnServerInvoke = function(player)
+	if rolling[player] then
+		return "Busy"
+	end
+	rolling[player] = true
+	local ok, result = pcall(rollRace, player)
+	rolling[player] = nil
+	if not ok then
+		warn(`[RaceHandler] The roll for {player.Name} failed: {result}`)
+		return "Busy"
+	end
+	return result
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	rolling[player] = nil
+end)
 
 -- Returns true for a hair asset ID, or 0 for an empty slot. The ID goes into the save.
 local function isHairId(id)

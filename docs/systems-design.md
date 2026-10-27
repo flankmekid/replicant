@@ -69,6 +69,18 @@ Only one class quest per family is open at a time: the player visits the trainer
 before the next checkpoint unlocks. Class quests do not chain through `NextQuest`.
 Completing one runs the reconciler, which opens the next earned checkpoint.
 
+The checkpoints at 15, 20, and 25 complete when the player learns that milestone's
+skill (slot Z, X, and C) from any branch of the family. `BuySpell` runs the reconciler
+after it unlocks the skill, and the reconciler completes an open checkpoint whose
+skill the player owns. The trainer dialogues still send `QuestAction "Complete"`, but
+the server ignores it for class quests, and it charges nothing extra: the skill price
+is the payment.
+
+The reconciler also repairs old saves. It keeps only the lowest open checkpoint of a
+family and drops other copies, and it marks a checkpoint complete without a popup
+when the level has earned it and the player already has its weapon or skill, so a
+returning player is never sent to a trainer for something they own.
+
 On login, `RestoreSession` runs the reconciler for every family before it sends the
 quest list, so a checkpoint lost in an earlier session comes back.
 

@@ -1,7 +1,8 @@
 -- SPDX-License-Identifier: MIT
 --
 -- Stats, animations, and behavior settings for every mob and boss, keyed by the model
--- name in ServerStorage.Mobs.
+-- name in ServerStorage.Mobs. IchorChance (0 to 1) and IchorAmount ({ min, max }) set the
+-- Void Shards (saved as Ichor) the killer gets. IchorDrops scales them at night.
 
 local MobConfig = {}
 
@@ -29,6 +30,8 @@ MobConfig.Mobs = {
 		LiturgyWorth = 60,
 		ItemDrop = nil,
 		ItemDropChance = 0,
+		IchorChance = 0.15,
+		IchorAmount = { 1, 1 },
 		QuestId = "Knight1",
 		XPWeapon = "Sword",
 		XPAmount = 8,
@@ -75,6 +78,8 @@ MobConfig.Mobs = {
 		LiturgyWorth = 100,
 		ItemDrop = nil,
 		ItemDropChance = 0,
+		IchorChance = 0.25,
+		IchorAmount = { 1, 2 },
 		QuestId = nil,
 		XPWeapon = "Greatsword",
 		XPAmount = 12,
@@ -118,6 +123,8 @@ MobConfig.Mobs = {
 		LiturgyWorth = 300,
 		ItemDrop = nil,
 		ItemDropChance = 0,
+		IchorChance = 1,
+		IchorAmount = { 4, 6 },
 		QuestId = "Knight1",
 		XPWeapon = "Sword",
 		XPAmount = 40,
@@ -206,6 +213,10 @@ MobConfig.Mobs = {
 			Crit = "rbxassetid://90438398769518", -- The Dragon Slayer M2.
 			EStrike = "rbxassetid://89138660171326", -- The Dragon Slayer E.
 			Dash = "rbxassetid://78977275276675", -- The player RollFrontGround.
+			-- The Sword block, parry, and air M1, so its tells read like a player's.
+			Block = "rbxassetid://98445666179570",
+			Parry = "rbxassetid://128724578433172",
+			Air = "rbxassetid://85616104803022",
 			AOE = {
 				Circle = "rbxassetid://84682072138993",
 				Line = "rbxassetid://116348460718433",
@@ -237,6 +248,8 @@ MobConfig.Mobs = {
 		LiturgyWorth = 70,
 		ItemDrop = nil,
 		ItemDropChance = 0,
+		IchorChance = 0.15,
+		IchorAmount = { 1, 1 },
 		QuestId = "Samurai3",
 		XPWeapon = "Katana",
 		XPAmount = 9,
@@ -284,6 +297,8 @@ MobConfig.Mobs = {
 		LiturgyWorth = 45,
 		ItemDrop = nil,
 		ItemDropChance = 0,
+		IchorChance = 0.1,
+		IchorAmount = { 1, 1 },
 		QuestId = nil,
 		XPWeapon = "Dagger",
 		XPAmount = 6,
@@ -328,6 +343,8 @@ MobConfig.Mobs = {
 		LiturgyWorth = 45,
 		ItemDrop = nil,
 		ItemDropChance = 0,
+		IchorChance = 0.1,
+		IchorAmount = { 1, 1 },
 		QuestId = nil,
 		XPWeapon = "Fists",
 		XPAmount = 6,
@@ -372,6 +389,8 @@ MobConfig.Mobs = {
 		LiturgyWorth = 55,
 		ItemDrop = nil,
 		ItemDropChance = 0,
+		IchorChance = 0.1,
+		IchorAmount = { 1, 1 },
 		QuestId = nil,
 		XPWeapon = "Greatsword",
 		XPAmount = 7,
@@ -415,6 +434,8 @@ MobConfig.Mobs = {
 		LiturgyWorth = 180,
 		ItemDrop = nil,
 		ItemDropChance = 0,
+		IchorChance = 0.5,
+		IchorAmount = { 2, 3 },
 		QuestId = nil,
 		XPWeapon = "Greatsword",
 		XPAmount = 22,
@@ -436,5 +457,107 @@ MobConfig.Mobs = {
 		},
 	},
 }
+
+-- Hierophant Caelis, the Void storyline's last boss (StoryBoss in VoidStoryServer). She
+-- fights like a Master Knight, harder and faster, in her own model
+-- (ServerStorage.Mobs.Caelis). She is no Fort Dusk knight, so she counts toward no
+-- Knight1 kill, and she drops no Liturgy: the quest pays.
+do
+	local caelis = table.clone(MobConfig.Mobs.MasterKnight)
+	caelis.Health = 900
+	caelis.WalkSpeed = 30
+	caelis.Damage = 15
+	caelis.HeavyDamage = 34
+	caelis.M1Damage = 18
+	caelis.LiturgyWorth = 0
+	caelis.QuestId = nil
+	caelis.IchorChance = 1
+	caelis.IchorAmount = { 10, 14 }
+	caelis.XPAmount = 80
+	caelis.NPCHideRange = 400
+	MobConfig.Mobs.Caelis = caelis
+end
+
+-- The Oni in his trial form, for the Trial of the Mara (MaraTrialServer). He fights with
+-- the Shackles: their M1s, M2, and E, Gohadoken, Asura Glide in place of a roll, and
+-- Messatsu. He has no AOE attacks and drops nothing: the trial pays. At half health the
+-- Mara wakes: he burns with the Asura aura and fights faster and harder.
+do
+	local oni = table.clone(MobConfig.Mobs.MasterKnight)
+	oni.Health = 1500
+	oni.WalkSpeed = 30
+	oni.M1Damage = 13
+	oni.M1Windup = 0.45
+	oni.M1HitGap = 0.3
+	oni.CritDamage = 24
+	oni.EDamage = 16
+	oni.ERange = 22
+	oni.DashChance = 0.55
+	oni.ParryChance = 0.25
+	oni.LiturgyWorth = 0
+	oni.QuestId = nil
+	oni.XPWeapon = "Fists"
+	oni.XPAmount = 0
+	oni.IchorChance = 0
+	oni.NPCHideRange = 400
+	oni.AOEAttacks = nil
+
+	oni.Kit = "Shackles"
+	oni.GohadokenDamage = 16
+	oni.GohadokenCooldown = 7
+	oni.GohadokenRange = 60
+	oni.GlideCooldown = 2.5
+	oni.GlideRange = 32
+	oni.GlideSpeed = 60
+	oni.MessatsuDamage = 70
+	oni.MessatsuCooldown = 18
+	oni.MessatsuChance = 0.35
+	oni.MessatsuWindup = 1.5
+
+	oni.Animations = {
+		Idle = "rbxassetid://76184287408728", -- The Shackles idle.
+		SlowWalk = "rbxassetid://15349948682",
+		Walk = "rbxassetid://15349948682",
+		Attack = { "rbxassetid://91594781717410" },
+		M1Chain = {
+			"rbxassetid://91594781717410",
+			"rbxassetid://85174374982448",
+			"rbxassetid://126029733860542",
+			"rbxassetid://83421056516300",
+			"rbxassetid://127652739314319",
+		},
+		Crit = "rbxassetid://112488887193091", -- The Shackles M2.
+		EStrike = "rbxassetid://129341879780968", -- The Shackles E.
+		Dash = "rbxassetid://84494630442432", -- Asura Glide.
+		Gohadoken = "rbxassetid://97583385902594",
+		MessatsuWindup = "rbxassetid://108425878268854",
+		MessatsuDash = "rbxassetid://89337388294441",
+		MessatsuGrab = "rbxassetid://101513335589823",
+		Block = "rbxassetid://90274625983274", -- The Shackles block.
+		Parry = "rbxassetid://12075933616",
+		Air = "rbxassetid://131630220640395",
+	}
+	oni.Phases = {
+		{
+			At = 0.5,
+			Title = "The Mara Wakes",
+			Body = "The chains come off.",
+			Aura = "Asura",
+			Overrides = {
+				WalkSpeed = 34,
+				M1Windup = 0.36,
+				M1HitGap = 0.22,
+				GohadokenVolley = 2,
+				GohadokenCooldown = 5,
+				MessatsuCooldown = 10,
+				MessatsuChance = 0.5,
+				ParryChance = 0.35,
+				ReactMin = 0.12,
+				ReactMax = 0.24,
+			},
+		},
+	}
+	MobConfig.Mobs.OniTrial = oni
+end
 
 return MobConfig

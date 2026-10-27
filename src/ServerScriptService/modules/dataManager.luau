@@ -43,9 +43,13 @@ local realisticEyeColors = {
 -- The default profile. ProfileStore adds missing keys to old profiles with Reconcile.
 local ProfileTemplate = {
 	Liturgy = 0,
+	-- Void Shards, the residue from mobs and world events. The key keeps an older name.
+	Ichor = 0,
 	Spins = 100,
 	Pity = 0,
 	Race = "Human",
+	-- Every race the player has rolled, for the race index.
+	RacesSeen = {},
 	TutorialComplete = false,
 	WeaponProgression = {},
 
@@ -118,6 +122,10 @@ local ProfileTemplate = {
 	Attuned = {},
 
 	UnlockedTitles = {},
+	-- The lore entries the player has read, for the Journal's Lore tab.
+	LoreFound = {},
+	-- The Options menu settings, keyed by SettingsConfig key. Missing keys use defaults.
+	Settings = {},
 	CurrentTitle = "",
 	PlayerKills = 0,
 	PlayerDeaths = 0,
@@ -183,6 +191,12 @@ function module.CreateSessionStats(player, profile)
 		end
 	end)
 
+	-- A mirror for the client. Only AddIchor and RemoveIchor write the saved value.
+	local ichorVal = Instance.new("IntValue")
+	ichorVal.Name = "Ichor"
+	ichorVal.Value = data.Ichor
+	ichorVal.Parent = playerStats
+
 	local spinsVal = Instance.new("IntValue")
 	spinsVal.Name = "Spins"
 	spinsVal.Value = data.Spins
@@ -202,6 +216,17 @@ function module.CreateSessionStats(player, profile)
 			Profiles[player].Data.Pity = val
 		end
 	end)
+
+	-- The race index on the client reads this mirror.
+	if not table.find(data.RacesSeen, data.Race) then
+		table.insert(data.RacesSeen, data.Race)
+	end
+	player:SetAttribute("RacesSeen", table.concat(data.RacesSeen, ","))
+	player:SetAttribute("LoreFound", table.concat(data.LoreFound, ","))
+	-- The client reads settings from these mirrors; see the Settings module.
+	for key, value in pairs(data.Settings) do
+		player:SetAttribute("Setting_" .. key, value)
+	end
 
 	local raceVal = Instance.new("StringValue")
 	raceVal.Name = "Race"
@@ -928,6 +953,52 @@ function module.RemoveLiturgy(player, amount)
 	return false
 end
 
+local function pushIchor(player, value)
+	local s = player:FindFirstChild("PlayerStats")
+	if s and s:FindFirstChild("Ichor") then
+		s.Ichor.Value = value
+	end
+end
+
+-- dataManager.GetIchor() - get a player's Void Shards
+-- @player: the player
+--
+-- Return: the amount.
+function module.GetIchor(player)
+	local p = Profiles[player]
+	return p and p.Data.Ichor or 0
+end
+
+-- dataManager.AddIchor() - give a player Void Shards
+-- @player: the player
+-- @amount: a whole amount above 0
+--
+-- LiturgyMultiplier does not apply.
+--
+-- Return: nothing.
+function module.AddIchor(player, amount)
+	local p = Profiles[player]
+	if p and amount > 0 then
+		p.Data.Ichor += math.floor(amount)
+		pushIchor(player, p.Data.Ichor)
+	end
+end
+
+-- dataManager.RemoveIchor() - take Void Shards from a player
+-- @player: the player
+-- @amount: the amount
+--
+-- Return: true if the player had enough, false otherwise.
+function module.RemoveIchor(player, amount)
+	local p = Profiles[player]
+	if p and amount >= 0 and p.Data.Ichor >= amount then
+		p.Data.Ichor -= amount
+		pushIchor(player, p.Data.Ichor)
+		return true
+	end
+	return false
+end
+
 -- dataManager.GetCurrentArmor() - get the armor that sets a player's stats
 -- @player: the player
 --
@@ -1080,6 +1151,22 @@ function module.SetRaceStats(player, raceName, statsTable)
 	if s and s:FindFirstChild("Race") then
 		s.Race.Value = raceName
 	end
+end
+
+-- dataManager.MarkRaceSeen() - add a race to a player's race index
+-- @player: the player
+-- @raceName: the race name
+--
+-- Return: nothing.
+function module.MarkRaceSeen(player, raceName)
+	local p = Profiles[player]
+	if not p then
+		return
+	end
+	if not table.find(p.Data.RacesSeen, raceName) then
+		table.insert(p.Data.RacesSeen, raceName)
+	end
+	player:SetAttribute("RacesSeen", table.concat(p.Data.RacesSeen, ","))
 end
 
 -- dataManager.YieldUntilLoaded() - wait for a player's profile to load
@@ -2043,6 +2130,48 @@ end
 function module.GetCurrentTitle(player)
 	local p = Profiles[player]
 	return p and p.Data.CurrentTitle or ""
+end
+
+-- dataManager.MarkLoreFound() - record that a player read a lore entry
+-- @player: the player
+-- @loreId: the entry ID in LoreConfig
+--
+-- Return: true the first time, false if it was already found or there is no profile.
+function module.MarkLoreFound(player, loreId)
+	local p = Profiles[player]
+	if not p then
+		return false
+	end
+	if table.find(p.Data.LoreFound, loreId) then
+		return false
+	end
+	table.insert(p.Data.LoreFound, loreId)
+	player:SetAttribute("LoreFound", table.concat(p.Data.LoreFound, ","))
+	return true
+end
+
+-- dataManager.SetSetting() - save one Options menu setting
+-- @player: the player
+-- @key: the setting key, already checked against SettingsConfig
+-- @value: the checked value
+--
+-- Return: nothing.
+function module.SetSetting(player, key, value)
+	local p = Profiles[player]
+	if not p then
+		return
+	end
+	p.Data.Settings[key] = value
+	player:SetAttribute("Setting_" .. key, value)
+end
+
+-- dataManager.GetLoreFound() - get the lore entries a player has read
+-- @player: the player
+--
+-- Return: an array of entry IDs.
+function module.GetLoreFound(player)
+	local p = Profiles[player]
+	return p and p.Data.LoreFound or {}
 end
 
 -- dataManager.GetUnlockedTitles() - get a player's titles

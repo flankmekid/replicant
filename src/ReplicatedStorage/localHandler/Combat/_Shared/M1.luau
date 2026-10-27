@@ -21,30 +21,6 @@ local DashConfig = require(RP.modules.DashConfig)
 
 -- The same for every weapon.
 local comboResetTime = 5
-local uppercutVelocity = 15
-
--- Raises the HRP to targetPos and holds it for window seconds, then lets it fall.
--- AlignPosition works through physics, so it does not fight the character's own
--- simulation the way a CFrame tween would.
-local function juggleFloat(hrp, targetPos, window, responsiveness)
-	if not hrp then
-		return
-	end
-	local att = Instance.new("Attachment")
-	att.Name = "UppercutApex"
-	att.Parent = hrp
-	local ap = Instance.new("AlignPosition")
-	ap.Mode = Enum.PositionAlignmentMode.OneAttachment
-	ap.Attachment0 = att
-	ap.Position = targetPos
-	ap.MaxForce = math.huge
-	ap.Responsiveness = responsiveness
-	ap.RigidityEnabled = false
-	ap.ApplyAtCenterOfMass = true
-	ap.Parent = hrp
-	Debris:AddItem(ap, window)
-	Debris:AddItem(att, window)
-end
 
 -- Attack state is shared, because only one weapon is equipped at a time.
 local combo = 0
@@ -53,6 +29,12 @@ local canAttack = true
 local lungeDB = false
 local airDB = false
 local uppercutDB = false
+-- The uppercut hop, cancelled when the server declines the swing.
+local uppercutHopTask = nil
+-- Until this clock time after an uppercut, an M1 counts as Launched. The hop puts the
+-- attacker in Freefall before the server's Launched attribute arrives, and without this
+-- the follow-up would be the air attack.
+local pendingLaunchUntil = 0
 
 local function resetCombo()
 	combo = 0
@@ -184,7 +166,7 @@ function module.OnM1Activated()
 
 	-- During the uppercut hang (Launched) the character is in Freefall, but the M1 must be
 	-- the ground combo, not the air attack. The server applies the same rule.
-	local launched = char:GetAttribute("Launched")
+	local launched = char:GetAttribute("Launched") or os.clock() < pendingLaunchUntil
 
 	-- SubType tells the server the movement state, because Running and Sliding are
 	-- client-set attributes that do not replicate.
@@ -217,8 +199,6 @@ function module.OnM1Activated()
 			animationHndlr.LoadAnim(char, "M1", animID, nil, false, spd)
 		end
 
-		-- The attacker rises only when the server confirms the hit (UppercutRise), so
-		-- attacker and victim leave the ground together.
 		ServerRemote:FireServer({
 			Type = "Combat",
 			Action = "M1",
@@ -226,6 +206,25 @@ function module.OnM1Activated()
 			CombatType = weapon,
 			SubType = "Uppercut",
 		})
+
+		-- A small hop at the hitbox, so the attacker leaves the ground with the victim
+		-- without waiting for the server. On a hit, the server's hold carries both
+		-- fighters to the apex. On a whiff the hop lands at once.
+		local windup = cfg.server.m1.windup
+		pendingLaunchUntil = os.clock() + windup + 0.4
+		uppercutHopTask = task.delay(windup, function()
+			uppercutHopTask = nil
+			local hrp = char:FindFirstChild("HumanoidRootPart")
+			if not hrp or char:GetAttribute("Stunned") then
+				return
+			end
+			local UC = WeaponConfig.Uppercut
+			local BV = Instance.new("BodyVelocity")
+			BV.MaxForce = Vector3.new(0, 1e5, 0)
+			BV.Velocity = Vector3.new(0, UC.HopSpeed, 0)
+			BV.Parent = hrp
+			Debris:AddItem(BV, UC.HopLife)
+		end)
 
 		task.wait(m1.uppercutWait)
 
@@ -362,6 +361,11 @@ function module.ServerResponse(plr2, response)
 	local char = plr2.Character or plr2.CharacterAdded:Wait()
 	if response == "Declined" then
 		InputGate.Unlock()
+		if uppercutHopTask then
+			task.cancel(uppercutHopTask)
+			uppercutHopTask = nil
+		end
+		pendingLaunchUntil = 0
 		local weapon = getEquippedTool()
 		local cfg = weapon and WeaponConfig[weapon]
 		local anim = cfg and cfg.client.m1.comboAnims[combo]
@@ -376,30 +380,6 @@ function module.ServerResponse(plr2, response)
 			end
 		end
 	end
-end
-
--- M1.UppercutRise() - lift the attacker after a confirmed uppercut hit
---
--- CombatCore fires this only when the uppercut connects, so the attacker rises together
--- with the victim. On a whiff it never fires.
---
--- Return: nothing.
-function module.UppercutRise()
-	local char = plr.Character
-	if not char then
-		return
-	end
-	local hrp = char:FindFirstChild("HumanoidRootPart")
-	if not hrp then
-		return
-	end
-	local UC = WeaponConfig.Uppercut
-	juggleFloat(
-		hrp,
-		hrp.Position + Vector3.new(0, UC.RiseHeight, 0),
-		UC.HangWindow,
-		UC.Responsiveness
-	)
 end
 
 -- M1.Hitstop() - freeze the animations of both fighters on impact

@@ -93,7 +93,18 @@ function InventoryManager:AddItem(toolName, amount)
 	local maxStack = toolPrefab:GetAttribute("MaxStack")
 
 	if isStackable then
+		-- A stack may sit in the hotbar as well as in the grid.
+		local stacks = {}
+		for i = 1, 9 do
+			local slotItem = self.Hotbar[i] or self.Hotbar[tostring(i)]
+			if slotItem then
+				table.insert(stacks, slotItem)
+			end
+		end
 		for _, item in ipairs(self.Inventory) do
+			table.insert(stacks, item)
+		end
+		for _, item in ipairs(stacks) do
 			if item.Name == toolName and item.Amount < maxStack then
 				local spaceLeft = maxStack - item.Amount
 				if amount <= spaceLeft then

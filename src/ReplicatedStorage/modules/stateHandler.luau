@@ -387,6 +387,11 @@ function module.SetStun(char, value: boolean, duration: number, stunSpeed: numbe
 		if char:GetAttribute("HyperArmor") then
 			return
 		end
+		-- A party member's hit just landed: allies never stun each other.
+		local immuneUntil = char:GetAttribute("StunImmuneUntil")
+		if immuneUntil and workspace:GetServerTimeNow() < immuneUntil then
+			return
+		end
 
 		animationHandler.StopAnim(char, "ALL")
 

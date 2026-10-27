@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: MIT
 --
 -- The boss AI: aggro by threat, a player-like moveset (M1 chain, crit, E strike,
--- dash, block, parry), reactions to the player's attacks, and AOE attacks. MobServer
--- spawns bosses and calls Update.
+-- dash, block, parry, and the Shackles kit), reactions to the player's attacks, and AOE
+-- attacks. MobServer spawns bosses and calls Update.
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
@@ -15,6 +15,12 @@ local HitbloxClass = require(ReplicatedStorage.modules.hitboxClass)
 local dmgModule = require(ServerScriptService.modules.damageCalculator)
 local DownedManager = require(ServerScriptService.modules.DownedManager)
 local ParryService = require(ServerScriptService.modules.parryService)
+local IchorDrops = require(ServerScriptService.modules.IchorDrops)
+local GuardBarService = require(ServerScriptService.modules.GuardBarService)
+local BossClaims = require(ServerScriptService.modules.BossClaims)
+local PartyService = require(ServerScriptService.modules.PartyService)
+local FallTracker = require(ServerScriptService.modules.FallTracker)
+local animationHandler = require(ReplicatedStorage.modules.animationHandler)
 
 local BossAI = {}
 
@@ -22,8 +28,14 @@ local updateRate = 0.1
 local moveUpdateRate = 0.3
 local aggroLeashTime = 10
 local aoeWindup = 1.5
+-- Studs from a kill within which party members share its quest credit.
+local partyCreditRadius = 150
 
 local BossAtks = ReplicatedStorage.assets.BossAtks
+local parryHighlightTemplate = ReplicatedStorage.assets.FX:WaitForChild("parryHighlight")
+local blockVFXTemplate =
+	ReplicatedStorage.assets.FX:WaitForChild("blockVFXPart"):WaitForChild("blockVFXAttach")
+local AurasFolder = ReplicatedStorage.assets.auras.title
 
 local function getAliveFolder()
 	local pm = workspace:FindFirstChild("plrManager")
@@ -128,7 +140,12 @@ local function rollAggro(boss, cfg)
 	local candidates = {}
 	for _, data in pairs(boss.ThreatTable) do
 		local player = data.Player
-		if player and player.Character and isPlayerTargetable(player.Character) then
+		if
+			player
+			and player.Character
+			and isPlayerTargetable(player.Character)
+			and BossClaims.Allows(boss.Model, player)
+		then
 			local dist = (player.Character.PrimaryPart.Position - boss.Model.PrimaryPart.Position).Magnitude
 			if dist <= cfg.SeekRange then
 				table.insert(candidates, { player = player, threat = data.Threat })
@@ -156,11 +173,11 @@ local function rollAggro(boss, cfg)
 	return candidates[1].player.Character
 end
 
-local function getClosestPlayer(position, seekRange)
+local function getClosestPlayer(position, seekRange, model)
 	local best, bestDist = nil, math.huge
 	for _, player in ipairs(Players:GetPlayers()) do
 		local char = player.Character
-		if char and isPlayerTargetable(char) then
+		if char and isPlayerTargetable(char) and BossClaims.Allows(model, player) then
 			local dist = (char.PrimaryPart.Position - position).Magnitude
 			if dist <= seekRange and dist < bestDist then
 				best = char
@@ -242,6 +259,9 @@ local function aoeCircle(boss, aoeDef, cfg)
 
 	local bossPos = root.Position
 	for _, player in ipairs(Players:GetPlayers()) do
+		if not BossClaims.Allows(boss.Model, player) then
+			continue
+		end
 		local char = player.Character
 		if not isPlayerTargetable(char) then
 			continue
@@ -298,6 +318,9 @@ local function aoeLine(boss, aoeDef, target, cfg)
 	local right = Vector3.new(forward.Z, 0, -forward.X)
 
 	for _, player in ipairs(Players:GetPlayers()) do
+		if not BossClaims.Allows(boss.Model, player) then
+			continue
+		end
 		local char = player.Character
 		if not isPlayerTargetable(char) then
 			continue
@@ -349,6 +372,9 @@ local function aoeDonut(boss, aoeDef, cfg)
 
 	local bossPos = root.Position
 	for _, player in ipairs(Players:GetPlayers()) do
+		if not BossClaims.Allows(boss.Model, player) then
+			continue
+		end
 		local char = player.Character
 		if not isPlayerTargetable(char) then
 			continue
@@ -410,6 +436,9 @@ local function aoeCone(boss, aoeDef, target, cfg)
 	local fwd = Vector3.new(forward.X, 0, forward.Z)
 
 	for _, player in ipairs(Players:GetPlayers()) do
+		if not BossClaims.Allows(boss.Model, player) then
+			continue
+		end
 		local char = player.Character
 		if not isPlayerTargetable(char) then
 			continue
@@ -505,6 +534,10 @@ local function resolveHit(boss, targetChar, damage, knockback, breaksGuard)
 	end
 
 	local player = Players:GetPlayerFromCharacter(targetChar)
+	-- A claimed boss leaves everyone outside its group alone.
+	if not BossClaims.Allows(boss.Model, player) then
+		return
+	end
 
 	if stateManager.GetState(targetChar, "Dodging") then
 		local sound = ReplicatedStorage.assets.sounds.Dodged:Clone()
@@ -515,8 +548,16 @@ local function resolveHit(boss, targetChar, damage, knockback, breaksGuard)
 	end
 
 	if stateManager.GetState(targetChar, "Parrying") then
-		stateManager.SetStun(boss.Model, true, 2, 2)
-		stateManager.SetState(boss.Model, "Parried", true, 2)
+		local cfg = boss.Cfg
+		local trade = math.random() < (cfg.ParryTradeChance or 0.35)
+		local stun = if trade then 0.45 else 2
+		stateManager.SetStun(boss.Model, true, stun, 2)
+		stateManager.SetState(boss.Model, "Parried", true, stun)
+		if trade then
+			-- A parry trade: the boss parries the next M1 at once. Only a skill or a guard
+			-- break gets through.
+			boss.TradeUntil = os.clock() + stun + 1.2
+		end
 		boss.Model.Humanoid.WalkSpeed = 0
 		do
 			local stunAnimId = boss.Model.Humanoid.RigType == Enum.HumanoidRigType.R6
@@ -682,52 +723,6 @@ local function meleeWindow(boss, damage, knockback, breaksGuard, weldOffset)
 	return result
 end
 
-local function bossM1Chain(boss, target, cfg)
-	local hits = math.random(cfg.M1ChainMin or 2, cfg.M1ChainMax or 4)
-	local m1Anims = boss.Animations.M1Chain
-
-	for i = 1, hits do
-		if not isAlive(boss.Model) or bossLocked(boss) then
-			return false
-		end
-		if not isAlive(target) then
-			return false
-		end
-
-		faceTarget(boss, target.PrimaryPart.Position)
-		stateManager.SetState(boss.Model, "CantAnything", true, (cfg.M1Windup or 0.41) + 0.1)
-
-		if m1Anims and #m1Anims > 0 then
-			local idx = ((i - 1) % #m1Anims) + 1
-			if m1Anims[idx] then
-				m1Anims[idx]:Play(0.1)
-			end
-		end
-		local sw = boss.Model["Right Arm"]:FindFirstChild("SwordLunge")
-		if sw then
-			sw:Play()
-		end
-
-		task.wait(cfg.M1Windup or 0.41)
-		if not isAlive(boss.Model) or bossLocked(boss) then
-			return false
-		end
-
-		-- Last hit of a max chain launches, like player combo 5.
-		local isLast = (i == hits)
-		local knock = isLast and 12 or 5
-		local res = meleeWindow(boss, cfg.M1Damage or 7, knock, false)
-
-		-- A parry leaves the boss exposed, so drop the chain.
-		if res == "parried" then
-			return false
-		end
-
-		task.wait(cfg.M1HitGap or 0.45)
-	end
-	return true
-end
-
 local function bossCrit(boss, target, cfg)
 	if not isAlive(boss.Model) or bossLocked(boss) then
 		return
@@ -843,40 +838,707 @@ local function bossDash(boss, target, cfg)
 	return true
 end
 
-local function bossBlock(boss, cfg)
-	if not isAlive(boss.Model) or bossLocked(boss) then
+local function playAt(part, sound)
+	if not sound or not part then
 		return
 	end
-	stateManager.SetState(boss.Model, "Blocking", true, 0.6)
-	-- Reuse the player block animation.
-	do
-		local a = Instance.new("Animation")
-		a.AnimationId = "rbxassetid://96311777205911"
-		local t = boss.Model.Humanoid:LoadAnimation(a)
-		a:Destroy()
-		t.Priority = Enum.AnimationPriority.Action3
-		t:Play(0.05)
-	end
-	task.wait(0.6)
-	stateManager.RemoveStates(boss.Model, "Blocking")
+	local clone = sound:Clone()
+	clone.Parent = part
+	clone:Play()
+	game.Debris:AddItem(clone, clone.TimeLength + 0.5)
 end
 
-local function bossParry(boss, target, cfg)
+-- Keeps the boss facing and stepping after its target for a while, the way a player can
+-- walk through an M1 chain.
+local function trackTarget(boss, target, seconds, speed)
+	local hum = boss.Model.Humanoid
+	local root = boss.Model.PrimaryPart
+	hum.WalkSpeed = speed
+	local deadline = os.clock() + seconds
+	while os.clock() < deadline do
+		if not isAlive(boss.Model) or not isAlive(target) or bossLocked(boss) then
+			break
+		end
+		faceTarget(boss, target.PrimaryPart.Position)
+		local gap = (target.PrimaryPart.Position - root.Position) * Vector3.new(1, 0, 1)
+		if gap.Magnitude > 4 then
+			hum:MoveTo(target.PrimaryPart.Position - gap.Unit * 3.5)
+		else
+			hum:MoveTo(root.Position)
+		end
+		task.wait(0.05)
+	end
+end
+
+local function bossM1Chain(boss, target, cfg, hitCount)
+	local hits = hitCount or math.random(cfg.M1ChainMin or 2, cfg.M1ChainMax or 4)
+	local m1Anims = boss.Animations.M1Chain
+	local root = boss.Model.PrimaryPart
+	local hum = boss.Model.Humanoid
+	-- Past this the target has walked out of the chain, so the boss drops it.
+	local dropRange = cfg.AttackRange * 1.5
+	local finished = true
+
+	for i = 1, hits do
+		if not isAlive(boss.Model) or bossLocked(boss) or not isAlive(target) then
+			finished = false
+			break
+		end
+		local dist = (target.PrimaryPart.Position - root.Position).Magnitude
+		if dist > dropRange then
+			finished = false
+			break
+		end
+
+		local windup = cfg.M1Windup or 0.41
+		faceTarget(boss, target.PrimaryPart.Position)
+		stateManager.SetState(boss.Model, "CantAnything", true, windup + 0.1)
+		if m1Anims and #m1Anims > 0 then
+			local track = m1Anims[((i - 1) % #m1Anims) + 1]
+			if track then
+				track:Play(0.1)
+			end
+		end
+		local sw = boss.Model["Right Arm"]:FindFirstChild("SwordLunge")
+		if sw then
+			sw:Play()
+		end
+		-- A short step in, so the swing still reaches a target that backs off.
+		if dist > cfg.AttackRange * 0.6 then
+			lungeForward(boss, cfg.M1StepSpeed or 22, 0.15)
+		end
+		trackTarget(boss, target, windup, cfg.M1WalkSpeed or 10)
+		if not isAlive(boss.Model) or bossLocked(boss) then
+			finished = false
+			break
+		end
+
+		-- Last hit of a max chain launches, like player combo 5.
+		local knock = if i == hits then 12 else 5
+		local res = meleeWindow(boss, cfg.M1Damage or 7, knock, false)
+		-- A parry leaves the boss exposed, so drop the chain.
+		if res == "parried" then
+			finished = false
+			break
+		end
+
+		trackTarget(boss, target, cfg.M1HitGap or 0.45, cfg.M1WalkSpeed or 10)
+	end
+
+	if isAlive(boss.Model) and not bossLocked(boss) then
+		hum.WalkSpeed = cfg.WalkSpeed
+	end
+	return finished
+end
+
+-- Whether the target is off the ground and above the boss, open to an air attack.
+local function targetAirborne(boss, target)
+	local hum = target:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.FloorMaterial ~= Enum.Material.Air then
+		return false
+	end
+	return target.PrimaryPart.Position.Y - boss.Model.PrimaryPart.Position.Y > 2.5
+end
+
+local function bossAirStrike(boss, target, cfg)
+	boss.AirCooldown = os.clock() + (cfg.AirCooldownTime or 4)
+	local hum = boss.Model.Humanoid
+	faceTarget(boss, target.PrimaryPart.Position)
+	stateManager.SetState(boss.Model, "CantAnything", true, 0.7)
+	hum.Jump = true
+	task.wait(0.15)
+	if not isAlive(boss.Model) or bossLocked(boss) or not isAlive(target) then
+		return
+	end
+	if boss.Animations.Air then
+		boss.Animations.Air:Play(0.05)
+	end
+	local sw = boss.Model["Right Arm"]:FindFirstChild("SwordLunge")
+	if sw then
+		sw:Play()
+	end
+	faceTarget(boss, target.PrimaryPart.Position)
+	lungeForward(boss, 30, 0.2)
+	task.wait(0.2)
+	if isAlive(boss.Model) and not bossLocked(boss) then
+		meleeWindow(boss, cfg.AirDamage or cfg.M1Damage or 7, 10, false, CFrame.new(0, 1.5, -3))
+	end
+end
+
+-- An outline flash on the boss: the player's parry tell, and a dull one when the parry
+-- is spent.
+local function outlineFlash(boss, color, hold, fade)
+	local highlight = parryHighlightTemplate:Clone()
+	highlight.Adornee = boss.Model
+	highlight.OutlineColor = color
+	highlight.OutlineTransparency = 0
+	highlight.Parent = boss.Model
+	task.delay(hold, function()
+		if highlight.Parent then
+			TweenService:Create(highlight, TweenInfo.new(fade), {
+				OutlineTransparency = 1,
+				FillTransparency = 1,
+			}):Play()
+			game.Debris:AddItem(highlight, fade)
+		end
+	end)
+end
+
+local function bossParry(boss, target, cfg, forced)
 	if not isAlive(boss.Model) or bossLocked(boss) then
 		return false
 	end
-	if os.clock() < (boss.ParryCooldown or 0) then
+	if not forced and os.clock() < (boss.ParryCooldown or 0) then
 		return false
 	end
 	boss.ParryCooldown = os.clock() + (cfg.ParryCooldownTime or 4.5)
+	local window = cfg.ParryWindow or 0.4
 
-	stateManager.SetState(boss.Model, "Parrying", true, cfg.ParryWindow or 0.4)
-	pcall(function()
-		boss.Model["Right Arm"].ParryDraw:Play()
-	end)
-	task.wait(cfg.ParryWindow or 0.4)
+	stateManager.SetState(boss.Model, "Parrying", true, window)
+	if boss.Animations.Parry then
+		boss.Animations.Parry:Play(0.05)
+	end
+	playAt(boss.Model.PrimaryPart, ReplicatedStorage.assets.sounds:FindFirstChild("BlockStart"))
+	outlineFlash(boss, parryHighlightTemplate.OutlineColor, window, 0.1)
+	task.wait(window)
 	stateManager.RemoveStates(boss.Model, "Parrying")
+	-- The spent tell: the parry is on cooldown, so this is the time to commit.
+	outlineFlash(boss, Color3.fromRGB(90, 90, 90), 0.05, 0.4)
+
+	-- A landed parry leaves the attacker stunned. Counter at once, which the player can
+	-- parry back.
+	if isAlive(target) and not bossLocked(boss) and stateManager.GetState(target, "Stunned") then
+		local dist = (target.PrimaryPart.Position - boss.Model.PrimaryPart.Position).Magnitude
+		if dist <= cfg.AttackRange + 2 then
+			bossM1Chain(boss, target, cfg, math.random(1, 2))
+		end
+	end
 	return true
+end
+
+-- A real block: held while the target keeps swinging, with the player's block FX, and
+-- dropped to counter. It fills the guard bar like a player's block.
+local function bossBlock(boss, target, cfg)
+	local model = boss.Model
+	if not isAlive(model) or bossLocked(boss) or GuardBarService.IsGuardBroken(model) then
+		return
+	end
+	local hum = model.Humanoid
+	stateManager.SetState(model, "Blocking", true, 99)
+	local track = boss.Animations.Block
+	if track then
+		track.Looped = true
+		track:Play(0.05)
+	end
+	local vfx = blockVFXTemplate:Clone()
+	vfx.Name = "blockVFXAttach"
+	vfx.Parent = model.PrimaryPart
+	for _, emitter in ipairs(vfx:GetChildren()) do
+		if emitter:IsA("ParticleEmitter") then
+			emitter.Enabled = true
+		end
+	end
+	hum.WalkSpeed = 4
+
+	local started = os.clock()
+	local minHold = cfg.BlockMin or 0.6
+	local maxHold = cfg.BlockMax or 1.8
+	while true do
+		task.wait(0.1)
+		if
+			not isAlive(model)
+			or not stateManager.GetState(model, "Blocking")
+			or stateManager.GetState(model, "Stunned")
+			or GuardBarService.IsGuardBroken(model)
+		then
+			break
+		end
+		local held = os.clock() - started
+		if held >= maxHold then
+			break
+		end
+		if held >= minHold and not (isAlive(target) and playerIsAttacking(target)) then
+			break
+		end
+		if isAlive(target) then
+			faceTarget(boss, target.PrimaryPart.Position)
+		end
+	end
+
+	stateManager.RemoveStates(model, "Blocking")
+	if track then
+		track:Stop(0.1)
+	end
+	vfx:Destroy()
+	if not isAlive(model) or bossLocked(boss) or not isAlive(target) then
+		return
+	end
+	hum.WalkSpeed = cfg.WalkSpeed
+	local dist = (target.PrimaryPart.Position - model.PrimaryPart.Position).Magnitude
+	if dist <= cfg.AttackRange + 2 and math.random() < (cfg.BlockCounterChance or 0.6) then
+		bossM1Chain(boss, target, cfg, 2)
+	end
+end
+
+-- The boss's answer to a committed player swing in reach, after a human reaction time.
+-- In a parry trade it answers at once.
+local function react(boss, target, cfg)
+	local trading = os.clock() < (boss.TradeUntil or 0)
+	if not trading then
+		local low, high = cfg.ReactMin or 0.15, cfg.ReactMax or 0.3
+		task.wait(low + math.random() * (high - low))
+		if not isAlive(boss.Model) or bossLocked(boss) or not isAlive(target) then
+			return
+		end
+		if not playerIsAttacking(target) and not playerCommittedSwing(target) then
+			return
+		end
+	end
+
+	-- A guard break (player M2) is never blocked or parried, only dodged, so it always
+	-- connects when the boss stands its ground.
+	if stateManager.GetState(target, "M2") then
+		if math.random() < (cfg.DashChance or 0.45) then
+			bossDash(boss, target, cfg)
+		end
+		return
+	end
+	if trading then
+		boss.TradeUntil = 0
+		bossParry(boss, target, cfg, true)
+		return
+	end
+	if math.random() < (cfg.ParryChance or 0.30) and bossParry(boss, target, cfg) then
+		return
+	end
+	if math.random() < (cfg.DashChance or 0.45) and bossDash(boss, target, cfg) then
+		return
+	end
+	if math.random() < (cfg.BlockChance or 0.40) then
+		bossBlock(boss, target, cfg)
+	end
+end
+
+-- A swing that misses from outside the boss's reach is an opening: close in and punish.
+local function punishWhiff(boss, target, cfg)
+	task.wait(cfg.ReactMin or 0.15)
+	if not isAlive(boss.Model) or bossLocked(boss) or not isAlive(target) then
+		return
+	end
+	faceTarget(boss, target.PrimaryPart.Position)
+	if boss.Animations.Dash then
+		boss.Animations.Dash:Play(0.05)
+	end
+	lungeForward(boss, cfg.PunishLungeSpeed or 55, 0.25)
+	task.wait(0.25)
+	bossM1Chain(boss, target, cfg)
+end
+
+-- A point on a circle around the target, a little to one side of the boss, while the
+-- boss is strafing; nil when it walks straight in.
+local function strafePoint(boss, target, cfg, dist)
+	local now = os.clock()
+	if now >= (boss.StrafeUntil or 0) then
+		if now < (boss.NextStrafeRoll or 0) then
+			return nil
+		end
+		boss.NextStrafeRoll = now + 1.5
+		if math.random() > (cfg.StrafeChance or 0.5) then
+			return nil
+		end
+		boss.StrafeUntil = now + 0.8 + math.random() * 0.8
+		boss.StrafeDir = if math.random() < 0.5 then 1 else -1
+	end
+	local center = target.PrimaryPart.Position
+	local away = (boss.Model.PrimaryPart.Position - center) * Vector3.new(1, 0, 1)
+	if away.Magnitude < 0.1 then
+		return nil
+	end
+	local radius = math.max(cfg.AttackRange + 2, dist - 1.5)
+	local turned = CFrame.Angles(0, math.rad(40) * boss.StrafeDir, 0):VectorToWorldSpace(away.Unit)
+	return center + turned * radius
+end
+
+-- A boss's guard bar drains back down once it stops blocking hits, like a player's.
+local function regenGuard(boss)
+	local model = boss.Model
+	local bar = model:GetAttribute("GuardBar") or 0
+	if bar <= 0 or GuardBarService.IsGuardBroken(model) then
+		return
+	end
+	if os.clock() - (boss.LastGuardFill or 0) < 3 then
+		return
+	end
+	model:SetAttribute("GuardBar", math.max(0, bar - 8 * updateRate))
+end
+
+-- Moves the boss into its next phase when its health falls far enough: new numbers, an
+-- aura, and a roar that throws back everyone close.
+local function checkPhase(boss)
+	local phases = MobConfig.Mobs[boss.Name].Phases
+	if not phases then
+		return
+	end
+	local hum = boss.Model.Humanoid
+	local nextPhase = phases[(boss.PhaseIndex or 0) + 1]
+	if not nextPhase or hum.Health / hum.MaxHealth > nextPhase.At then
+		return
+	end
+	boss.PhaseIndex = (boss.PhaseIndex or 0) + 1
+	local merged = table.clone(boss.Cfg)
+	for key, value in pairs(nextPhase.Overrides) do
+		merged[key] = value
+	end
+	boss.Cfg = merged
+	hum.WalkSpeed = merged.WalkSpeed
+
+	local aura = nextPhase.Aura and AurasFolder:FindFirstChild(nextPhase.Aura)
+	if aura then
+		for _, partFolder in ipairs(aura:GetChildren()) do
+			local part = boss.Model:FindFirstChild(partFolder.Name)
+			if part then
+				for _, effect in ipairs(partFolder:GetChildren()) do
+					effect:Clone().Parent = part
+				end
+			end
+		end
+	end
+	stateManager.SetState(boss.Model, "CantAnything", true, 1)
+	playAt(boss.Model.PrimaryPart, ReplicatedStorage.assets.sounds:FindFirstChild("DANGER"))
+	local root = boss.Model.PrimaryPart
+	for _, player in ipairs(Players:GetPlayers()) do
+		if not BossClaims.Allows(boss.Model, player) then
+			continue
+		end
+		local char = player.Character
+		local charRoot = char and char:FindFirstChild("HumanoidRootPart")
+		if charRoot and (charRoot.Position - root.Position).Magnitude <= 14 then
+			local away = (charRoot.Position - root.Position) * Vector3.new(1, 0, 1)
+			if away.Magnitude > 0.1 then
+				require(ServerScriptService.modules.helperModule).ApplyKnockback(
+					char,
+					away.Unit,
+					40,
+					0.25
+				)
+			end
+		end
+	end
+	if boss.OnPhase then
+		task.spawn(boss.OnPhase, nextPhase)
+	end
+end
+
+-- The Shackles kit, for a boss with Kit = "Shackles": the Oni's own Gohadoken, Asura
+-- Glide, and Messatsu, cast the way SkillFunctions casts them for a player.
+
+local function kitSound(boss, sound)
+	local root = boss.Model.PrimaryPart
+	if not sound or not root then
+		return
+	end
+	local clone = sound:Clone()
+	clone.Parent = root
+	clone:Play()
+	game.Debris:AddItem(clone, clone.TimeLength + 0.5)
+end
+
+local function kitGlow(boss, armName)
+	local arm = boss.Model:FindFirstChild(armName)
+	local gripName = if armName == "Left Arm" then "LeftGripAttachment" else "RightGripAttachment"
+	local attachment = arm and arm:FindFirstChild(gripName)
+	local glow = ReplicatedStorage.Magic.PurpleGlow.Glow:Clone()
+	glow.Parent = arm
+	if attachment then
+		glow.Position = attachment.Position
+	end
+	return glow
+end
+
+local function launchFireball(boss, target, cfg)
+	local root = boss.Model.PrimaryPart
+	faceTarget(boss, target.PrimaryPart.Position)
+	local aim = (target.PrimaryPart.Position - root.Position) * Vector3.new(1, 0, 1)
+	if aim.Magnitude < 0.1 then
+		aim = root.CFrame.LookVector
+	end
+	aim = aim.Unit
+
+	local fireball = ReplicatedStorage.Magic.Fireball:Clone()
+	fireball.CFrame = CFrame.lookAt(root.Position, root.Position + aim)
+		* CFrame.Angles(0, math.rad(90), 0)
+	fireball.Parent = workspace
+	fireball.BodyVelocity.Velocity = aim * (cfg.GohadokenSpeed or 75)
+	game.Debris:AddItem(fireball, 3)
+
+	local hitbox, success = HitbloxClass.new({
+		SizeOrPart = 8,
+		SpatialOption = "InRadius",
+		DebounceTime = 1,
+		Debug = false,
+		Blacklist = { boss.Model },
+	})
+	if not success or not hitbox then
+		return
+	end
+	hitbox:WeldTo(fireball)
+	local spent = false
+	hitbox.HitSomeone:Connect(function(hitCharsTable)
+		for _, hit in pairs(hitCharsTable) do
+			if spent or not isAlive(hit) or not Players:GetPlayerFromCharacter(hit) then
+				continue
+			end
+			spent = true
+			local result = resolveHit(boss, hit, cfg.GohadokenDamage or 14, 25, false)
+			if result == "hit" then
+				kitSound(boss, ReplicatedStorage.assets.sounds.magic.Explosion)
+			end
+			hitbox:Destroy()
+			fireball:Destroy()
+			return
+		end
+	end)
+	hitbox:Start()
+	task.delay(3, function()
+		if not spent then
+			hitbox:Destroy()
+		end
+	end)
+end
+
+local function bossGohadoken(boss, target, cfg)
+	boss.GohadokenCooldown = os.clock() + (cfg.GohadokenCooldown or 6)
+	faceTarget(boss, target.PrimaryPart.Position)
+	stateManager.SetState(boss.Model, "CantAnything", true, 0.85)
+	if boss.Animations.Gohadoken then
+		boss.Animations.Gohadoken:Play(0.1)
+	end
+	kitSound(boss, ReplicatedStorage.assets.sounds.magic.Fire)
+	local glow = kitGlow(boss, "Right Arm")
+
+	task.wait(0.75)
+	glow:Destroy()
+	for shot = 1, cfg.GohadokenVolley or 1 do
+		if shot > 1 then
+			stateManager.SetState(boss.Model, "CantAnything", true, 0.45)
+			if boss.Animations.Gohadoken then
+				boss.Animations.Gohadoken:Play(0.05, 1, 2)
+			end
+			task.wait(0.35)
+		end
+		if not isAlive(boss.Model) or bossLocked(boss) or not isAlive(target) then
+			return
+		end
+		launchFireball(boss, target, cfg)
+	end
+end
+
+local function bossAsuraGlide(boss, target, cfg)
+	boss.GlideCooldown = os.clock() + (cfg.GlideCooldown or 2.5)
+	local root = boss.Model.PrimaryPart
+	faceTarget(boss, target.PrimaryPart.Position)
+	stateManager.SetState(boss.Model, "Dodging", true, 0.3)
+	stateManager.SetState(boss.Model, "CantAnything", true, 0.4)
+	kitSound(boss, ReplicatedStorage.assets.sounds.OniDash)
+	if boss.Animations.Dash then
+		boss.Animations.Dash:Play(0.05)
+	end
+	local toward = (target.PrimaryPart.Position - root.Position) * Vector3.new(1, 0, 1)
+	local direction = if toward.Magnitude > 0.1 then toward.Unit else root.CFrame.LookVector
+	local bv = Instance.new("BodyVelocity")
+	bv.MaxForce = Vector3.new(80000, 0, 80000)
+	bv.Velocity = direction * (cfg.GlideSpeed or 60)
+	bv.Parent = root
+	game.Debris:AddItem(bv, 0.4)
+	task.wait(0.4)
+end
+
+-- The grab: two seconds of blows on a held victim, then a throw. Only a dodge escapes it.
+local function messatsuGrab(boss, victim, cfg)
+	local root = boss.Model.PrimaryPart
+	local victimRoot = victim:FindFirstChild("HumanoidRootPart")
+	local victimHum = victim:FindFirstChildOfClass("Humanoid")
+	if not victimRoot or not victimHum then
+		return
+	end
+
+	for _, mover in ipairs(root:GetChildren()) do
+		if mover:IsA("BodyVelocity") then
+			mover:Destroy()
+		end
+	end
+	local shield = Instance.new("ForceField")
+	shield.Visible = false
+	shield.Parent = boss.Model
+	game.Debris:AddItem(shield, 2)
+
+	victimHum.AutoRotate = false
+	for _, part in ipairs(victim:GetChildren()) do
+		if part:IsA("BasePart") then
+			part.CanCollide = false
+		end
+	end
+	FallTracker.Reset(victim)
+	victimRoot.CFrame = root.CFrame
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = root
+	weld.Part1 = victimRoot
+	weld.Parent = boss.Model
+
+	stateManager.SetStun(victim, true, 2)
+	stateManager.SetState(victim, "CantAnything", true, 2)
+	if boss.Animations.MessatsuGrab then
+		boss.Animations.MessatsuGrab:Play(0.05)
+	end
+	animationHandler.LoadAnim(victim, "UltHitDefender", "rbxassetid://73915210544765", nil, false)
+	local glow = kitGlow(boss, "Left Arm")
+	game.Debris:AddItem(glow, 2.15)
+	kitSound(boss, ReplicatedStorage.assets.sounds.PunchHit)
+
+	task.wait(2)
+	weld:Destroy()
+	for _, part in ipairs(victim:GetChildren()) do
+		if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+			part.CanCollide = true
+		end
+	end
+	victimHum.AutoRotate = true
+	if not isAlive(victim) then
+		return
+	end
+	local damage = cfg.MessatsuDamage or 40
+	dmgModule.CalculateDamage(boss.Model, victim, damage, 0, true, "Skill")
+	kitSound(boss, ReplicatedStorage.assets.sounds.DeadSound)
+	local player = Players:GetPlayerFromCharacter(victim)
+	if player then
+		recordThreat(boss, player, damage)
+	end
+	require(ServerScriptService.modules.ragdollManager).Ragdoll(victim, 1.5)
+	local throw = Instance.new("BodyVelocity")
+	throw.MaxForce = Vector3.new(25000, 0, 25000)
+	throw.Velocity = root.CFrame.LookVector * 60
+	throw.Parent = victimRoot
+	game.Debris:AddItem(throw, 0.3)
+end
+
+local function bossMessatsu(boss, target, cfg)
+	boss.MessatsuCooldown = os.clock() + (cfg.MessatsuCooldown or 20)
+	local root = boss.Model.PrimaryPart
+	local windup = cfg.MessatsuWindup or 1.5
+	faceTarget(boss, target.PrimaryPart.Position)
+	stateManager.SetState(boss.Model, "CantAnything", true, windup + 0.7)
+	if boss.Animations.MessatsuWindup then
+		boss.Animations.MessatsuWindup:Play(0.1)
+	end
+
+	local dangerFX = ReplicatedStorage.assets.FX.danger:Clone()
+	local dangerWeld = Instance.new("WeldConstraint")
+	dangerWeld.Parent = dangerFX
+	dangerFX.Parent = boss.Model
+	dangerFX.CFrame = root.CFrame * CFrame.new(0, 5, 0)
+	dangerWeld.Part0 = root
+	dangerWeld.Part1 = dangerFX
+	TweenService:Create(
+		dangerFX,
+		TweenInfo.new(0.5, Enum.EasingStyle.Cubic, Enum.EasingDirection.InOut),
+		{ Transparency = 1, Color = Color3.fromRGB(255, 0, 0) }
+	):Play()
+	game.Debris:AddItem(dangerFX, 1.5)
+	kitSound(boss, ReplicatedStorage.assets.sounds:FindFirstChild("DANGER"))
+
+	task.wait(windup)
+	if not isAlive(boss.Model) or bossLocked(boss) or not isAlive(target) then
+		return
+	end
+	faceTarget(boss, target.PrimaryPart.Position)
+	kitSound(boss, ReplicatedStorage.assets.sounds.OniDash)
+	if boss.Animations.MessatsuDash then
+		boss.Animations.MessatsuDash:Play(0.05)
+	end
+	lungeForward(boss, 45, 0.4)
+
+	local hitbox, success = HitbloxClass.new({
+		SizeOrPart = Vector3.new(6, 6, 6),
+		SpatialOption = "InBox",
+		DebounceTime = 0.5,
+		Blacklist = { boss.Model },
+	})
+	if not success or not hitbox then
+		return
+	end
+	hitbox:WeldTo(root, CFrame.new(1, -1, -4))
+	local victim = nil
+	local dodged = {}
+	hitbox.HitSomeone:Connect(function(hitCharsTable)
+		for _, hit in pairs(hitCharsTable) do
+			if victim or dodged[hit] then
+				continue
+			end
+			local hitPlayer = Players:GetPlayerFromCharacter(hit)
+			if
+				not isAlive(hit)
+				or not hitPlayer
+				or not BossClaims.Allows(boss.Model, hitPlayer)
+			then
+				continue
+			end
+			if stateManager.GetState(hit, "Dodging") then
+				dodged[hit] = true
+				kitSound(boss, ReplicatedStorage.assets.sounds.Dodged)
+				continue
+			end
+			victim = hit
+		end
+	end)
+	hitbox:Start()
+	task.wait(0.45)
+	hitbox:Destroy()
+	if victim and isAlive(boss.Model) and not bossLocked(boss) then
+		stateManager.SetState(boss.Model, "CantAnything", true, 2.4)
+		messatsuGrab(boss, victim, cfg)
+	end
+end
+
+-- Casts one Shackles move if the moment calls for one, and says whether it did.
+local function shacklesTurn(boss, target, cfg, dist)
+	local now = os.clock()
+	if dist > cfg.AttackRange + 2 then
+		if
+			dist >= 14
+			and dist <= (cfg.GohadokenRange or 60)
+			and now >= (boss.GohadokenCooldown or 0)
+		then
+			bossGohadoken(boss, target, cfg)
+			return true
+		end
+		if dist <= (cfg.GlideRange or 32) and now >= (boss.GlideCooldown or 0) then
+			bossAsuraGlide(boss, target, cfg)
+			return true
+		end
+		return false
+	end
+	if now >= (boss.MessatsuCooldown or 0) and math.random() < (cfg.MessatsuChance or 0.3) then
+		bossMessatsu(boss, target, cfg)
+		return true
+	end
+	return false
+end
+
+-- Whether a player-like boss out of melee reach has a ranged move ready. Without one it
+-- walks in.
+local function rangedReady(boss, cfg, dist)
+	local now = os.clock()
+	if dist <= (cfg.ERange or 28) and now >= (boss.ECooldown or 0) then
+		return true
+	end
+	if cfg.Kit ~= "Shackles" then
+		return false
+	end
+	local fireball = dist >= 14
+		and dist <= (cfg.GohadokenRange or 60)
+		and now >= (boss.GohadokenCooldown or 0)
+	local glide = dist <= (cfg.GlideRange or 32) and now >= (boss.GlideCooldown or 0)
+	return fireball or glide
 end
 
 local function handlePlayerLikeAttack(boss, target, cfg)
@@ -886,30 +1548,20 @@ local function handlePlayerLikeAttack(boss, target, cfg)
 	local root = boss.Model.PrimaryPart
 	local dist = (target.PrimaryPart.Position - root.Position).Magnitude
 
-	if playerIsAttacking(target) and dist <= (cfg.AttackRange + 4) then
-		local playerM2 = stateManager.GetState(target, "M2")
-		if playerM2 then
-			if math.random() < (cfg.DashChance or 0.45) and bossDash(boss, target, cfg) then
-				boss.IsAttacking = false
-				return
-			end
-		else
-			-- Against a player M1: roll a parry first, then a dash.
-			if math.random() < (cfg.ParryChance or 0.30) and bossParry(boss, target, cfg) then
-				boss.IsAttacking = false
-				return
-			end
-			if math.random() < (cfg.DashChance or 0.45) and bossDash(boss, target, cfg) then
-				boss.IsAttacking = false
-				return
-			end
-			-- Caught with defenses down during the combo: maybe block the chip.
-			if math.random() < (cfg.BlockChance or 0.40) then
-				bossBlock(boss, cfg)
-				boss.IsAttacking = false
-				return
-			end
-		end
+	if
+		cfg.Animations.Air
+		and os.clock() >= (boss.AirCooldown or 0)
+		and targetAirborne(boss, target)
+		and dist <= cfg.AttackRange + 3
+	then
+		bossAirStrike(boss, target, cfg)
+		boss.IsAttacking = false
+		return
+	end
+
+	if cfg.Kit == "Shackles" and shacklesTurn(boss, target, cfg, dist) then
+		boss.IsAttacking = false
+		return
 	end
 
 	if
@@ -1227,12 +1879,31 @@ local function onBossDeath(boss, cfg)
 			if qm and cfg.QuestId then
 				qm.IncrementProgress(topPlayer, cfg.QuestId, 1)
 			end
+			-- Kill steps of quests, such as heartwood from Wood Golems (StepEvents "Kill:<mob>").
+			if qm then
+				qm.Signal(topPlayer, "Kill:" .. boss.Name)
+				-- Party members close by get the quest credit too.
+				local deathAt = boss.Model.PrimaryPart.Position
+				for _, ally in
+					ipairs(PartyService.MembersNear(topPlayer, deathAt, partyCreditRadius))
+				do
+					if cfg.QuestId then
+						qm.IncrementProgress(ally, cfg.QuestId, 1)
+					end
+					qm.Signal(ally, "Kill:" .. boss.Name)
+				end
+			end
 			if cfg.ItemDrop and math.random() <= (cfg.ItemDropChance or 0) then
 				local irm = _G.ItemRewardManager
 				if irm then
 					irm.GiveReward(topPlayer, cfg.ItemDrop)
 				end
 			end
+			IchorDrops.Grant(
+				topPlayer,
+				cfg,
+				boss.Model.PrimaryPart and boss.Model.PrimaryPart.Position
+			)
 		end
 	end
 
@@ -1246,6 +1917,41 @@ local function onBossDeath(boss, cfg)
 	task.wait(math.max(0, cfg.RespawnTime - 8))
 	if boss.Respawn then
 		boss:Respawn()
+	end
+end
+
+-- BossAI.IsEngaged() - check if a boss has a target
+-- @boss: the boss object from Spawn
+--
+-- Return: true while the boss has a target or attacks.
+function BossAI.IsEngaged(boss): boolean
+	return boss.CurrentTarget ~= nil or boss.IsAttacking == true
+end
+
+-- BossAI.Despawn() - remove a living boss without a death
+-- @boss: the boss object from Spawn
+--
+-- Gives no rewards and never calls Respawn. MobServer uses it to swap the mobs of a
+-- spawner when the period changes.
+--
+-- Return: nothing.
+function BossAI.Despawn(boss)
+	if boss.Dead then
+		return
+	end
+	boss.Dead = true
+	local model = boss.Model
+	if model and model.Parent then
+		for _, part in ipairs(model:GetDescendants()) do
+			if part:IsA("BasePart") then
+				part.Anchored = true
+			end
+		end
+		task.delay(0.5, function()
+			if model.Parent then
+				model:Destroy()
+			end
+		end)
 	end
 end
 
@@ -1267,7 +1973,9 @@ function BossAI.Update(boss)
 	end
 	boss.LastUpdate = os.clock()
 
-	local cfg = MobConfig.Mobs[boss.Name]
+	checkPhase(boss)
+	regenGuard(boss)
+	local cfg = boss.Cfg
 	local root = boss.Model.PrimaryPart
 
 	if stateManager.GetState(boss.Model, "Stunned") then
@@ -1289,7 +1997,7 @@ function BossAI.Update(boss)
 	end
 
 	if not boss.CurrentTarget then
-		local closest = getClosestPlayer(root.Position, cfg.SeekRange)
+		local closest = getClosestPlayer(root.Position, cfg.SeekRange, boss.Model)
 		if closest then
 			boss.CurrentTarget = closest
 			local player = Players:GetPlayerFromCharacter(closest)
@@ -1323,56 +2031,35 @@ function BossAI.Update(boss)
 	boss.AggroLostTime = nil
 	faceTarget(boss, target.PrimaryPart.Position)
 
+	-- A committed player swing: in reach the boss defends, just out of reach it punishes
+	-- the whiff.
 	if
 		cfg.PlayerLike
-		and not boss.IsAttacking
 		and not boss.IsDashing
 		and not bossLocked(boss)
-		and dist <= (cfg.AttackRange + 5)
 		and playerCommittedSwing(target)
+		and os.clock() - (boss.LastReactCommit or 0) > 0.5
 	then
-		-- React once per player commit.
-		local commitId = math.floor((os.clock()) * 1000)
-		if not boss.LastReactCommit or (os.clock() - boss.LastReactCommit) > 0.5 then
+		if dist <= cfg.AttackRange + 1.5 then
 			boss.LastReactCommit = os.clock()
-
-			-- Against a guard break (player M2), the boss only dashes and never parries, so
-			-- the player's guard break always connects.
-			local playerM2 = stateManager.GetState(target, "M2")
-			if playerM2 then
-				if math.random() < (cfg.DashChance or 0.45) then
-					boss.IsAttacking = true
-					task.spawn(function()
-						bossDash(boss, target, cfg)
-						boss.IsAttacking = false
-					end)
-					return
-				end
-			else
-				-- Against a normal swing: roll a parry, then a dash, then a block.
-				if math.random() < (cfg.ParryChance or 0.30) then
-					boss.IsAttacking = true
-					task.spawn(function()
-						bossParry(boss, target, cfg)
-						boss.IsAttacking = false
-					end)
-					return
-				elseif math.random() < (cfg.DashChance or 0.45) then
-					boss.IsAttacking = true
-					task.spawn(function()
-						bossDash(boss, target, cfg)
-						boss.IsAttacking = false
-					end)
-					return
-				elseif math.random() < (cfg.BlockChance or 0.40) then
-					boss.IsAttacking = true
-					task.spawn(function()
-						bossBlock(boss, cfg)
-						boss.IsAttacking = false
-					end)
-					return
-				end
-			end
+			boss.IsAttacking = true
+			task.spawn(function()
+				react(boss, target, cfg)
+				boss.IsAttacking = false
+			end)
+			return
+		elseif
+			dist <= (cfg.PunishRange or 18)
+			and not stateManager.GetState(target, "Stunned")
+			and math.random() < (cfg.PunishChance or 0.6)
+		then
+			boss.LastReactCommit = os.clock()
+			boss.IsAttacking = true
+			task.spawn(function()
+				punishWhiff(boss, target, cfg)
+				boss.IsAttacking = false
+			end)
+			return
 		end
 	end
 
@@ -1405,8 +2092,6 @@ function BossAI.Update(boss)
 		return
 	end
 
-	local engageRange = cfg.PlayerLike and (cfg.ERange or 28) or cfg.AttackRange
-
 	if dist <= cfg.AttackRange then
 		boss.Model.Humanoid:MoveTo(root.Position)
 		if boss.Animations.Walk.IsPlaying then
@@ -1419,18 +2104,25 @@ function BossAI.Update(boss)
 			boss.IsAttacking = true
 			task.spawn(dispatchAttack, boss, target, cfg)
 		end
-	elseif
-		cfg.PlayerLike
-		and dist <= engageRange
-		and os.clock() >= (boss.ECooldown or 0)
-		and not boss.IsAttacking
-	then
+	elseif cfg.PlayerLike and rangedReady(boss, cfg, dist) and not boss.IsAttacking then
 		boss.IsAttacking = true
 		task.spawn(dispatchAttack, boss, target, cfg)
 	else
+		local hum = boss.Model.Humanoid
 		if os.clock() - (boss.LastMoveUpdate or 0) >= moveUpdateRate then
 			boss.LastMoveUpdate = os.clock()
-			boss.Model.Humanoid:MoveTo(target.PrimaryPart.Position)
+			hum.WalkSpeed = cfg.WalkSpeed
+			local strafe = cfg.PlayerLike
+				and dist <= (cfg.StrafeRange or 20)
+				and strafePoint(boss, target, cfg, dist)
+			hum:MoveTo(strafe or target.PrimaryPart.Position)
+		end
+		-- Jump after a target on a ledge or in the air, like a player would.
+		local rise = target.PrimaryPart.Position.Y - root.Position.Y
+		local flat = ((target.PrimaryPart.Position - root.Position) * Vector3.new(1, 0, 1)).Magnitude
+		if cfg.PlayerLike and rise > 5 and flat < 20 and os.clock() >= (boss.JumpCooldown or 0) then
+			boss.JumpCooldown = os.clock() + 1.2
+			hum.Jump = true
 		end
 		if not boss.Animations.Walk.IsPlaying then
 			boss.Animations.Idle:Stop()
@@ -1513,8 +2205,13 @@ function BossAI.Spawn(bossName, spawnCFrame)
 	killTag.Name = "KillTag"
 	killTag.Parent = hum
 
+	GuardBarService.Init(model)
+	-- Clients draw a guard bar beside every model with this attribute.
+	model:SetAttribute("Boss", true)
+
 	local boss = {
 		Name = bossName,
+		Cfg = cfg,
 		Model = model,
 		Animations = anims,
 		SpawnCFrame = spawnCFrame,
@@ -1539,6 +2236,15 @@ function BossAI.Spawn(bossName, spawnCFrame)
 		IsDashing = false,
 		NextAOETime = 0,
 	}
+
+	local lastGuard = 0
+	model:GetAttributeChangedSignal("GuardBar"):Connect(function()
+		local bar = model:GetAttribute("GuardBar") or 0
+		if bar > lastGuard then
+			boss.LastGuardFill = os.clock()
+		end
+		lastGuard = bar
+	end)
 
 	hum.HealthChanged:Connect(function(newHealth)
 		local delta = hum.MaxHealth - newHealth
