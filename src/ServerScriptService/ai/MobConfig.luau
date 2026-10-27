@@ -213,6 +213,10 @@ MobConfig.Mobs = {
 			Crit = "rbxassetid://90438398769518", -- The Dragon Slayer M2.
 			EStrike = "rbxassetid://89138660171326", -- The Dragon Slayer E.
 			Dash = "rbxassetid://78977275276675", -- The player RollFrontGround.
+			-- The Sword block, parry, and air M1, so its tells read like a player's.
+			Block = "rbxassetid://98445666179570",
+			Parry = "rbxassetid://128724578433172",
+			Air = "rbxassetid://85616104803022",
 			AOE = {
 				Circle = "rbxassetid://84682072138993",
 				Line = "rbxassetid://116348460718433",
@@ -476,10 +480,11 @@ end
 
 -- The Oni in his trial form, for the Trial of the Mara (MaraTrialServer). He fights with
 -- the Shackles: their M1s, M2, and E, Gohadoken, Asura Glide in place of a roll, and
--- Messatsu. He has no AOE attacks and drops nothing: the trial pays.
+-- Messatsu. He has no AOE attacks and drops nothing: the trial pays. At half health the
+-- Mara wakes: he burns with the Asura aura and fights faster and harder.
 do
 	local oni = table.clone(MobConfig.Mobs.MasterKnight)
-	oni.Health = 1100
+	oni.Health = 1500
 	oni.WalkSpeed = 30
 	oni.M1Damage = 13
 	oni.M1Windup = 0.45
@@ -504,7 +509,7 @@ do
 	oni.GlideCooldown = 2.5
 	oni.GlideRange = 32
 	oni.GlideSpeed = 60
-	oni.MessatsuDamage = 38
+	oni.MessatsuDamage = 70
 	oni.MessatsuCooldown = 18
 	oni.MessatsuChance = 0.35
 	oni.MessatsuWindup = 1.5
@@ -528,6 +533,29 @@ do
 		MessatsuWindup = "rbxassetid://108425878268854",
 		MessatsuDash = "rbxassetid://89337388294441",
 		MessatsuGrab = "rbxassetid://101513335589823",
+		Block = "rbxassetid://90274625983274", -- The Shackles block.
+		Parry = "rbxassetid://12075933616",
+		Air = "rbxassetid://131630220640395",
+	}
+	oni.Phases = {
+		{
+			At = 0.5,
+			Title = "The Mara Wakes",
+			Body = "The chains come off.",
+			Aura = "Asura",
+			Overrides = {
+				WalkSpeed = 34,
+				M1Windup = 0.36,
+				M1HitGap = 0.22,
+				GohadokenVolley = 2,
+				GohadokenCooldown = 5,
+				MessatsuCooldown = 10,
+				MessatsuChance = 0.5,
+				ParryChance = 0.35,
+				ReactMin = 0.12,
+				ReactMax = 0.24,
+			},
+		},
 	}
 	MobConfig.Mobs.OniTrial = oni
 end

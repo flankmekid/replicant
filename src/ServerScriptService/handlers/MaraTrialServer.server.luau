@@ -2,8 +2,9 @@
 --
 -- The Trial of the Mara (QuestConfig MaraTrial): once a player knows all three Shackles
 -- skills, the Oni offers to show them what the lessons are for. They call him at the
--- altar beside his dojo, and he fights in his trial form (MobConfig OniTrial) until he
--- yields. After the first trial, the altar calls him again for anyone who passed it.
+-- altar beside his dojo, which sends them to his island arena, and he fights in his trial
+-- form (MobConfig OniTrial) until he yields. After the first trial, the altar calls him
+-- again for anyone who passed it.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -98,5 +99,6 @@ StoryBoss.Register({
 		LockedHint = "Learn all three lessons of the Shackles first.",
 		Liturgy = 1200,
 		Shards = 10,
+		Teleport = true,
 	},
 })

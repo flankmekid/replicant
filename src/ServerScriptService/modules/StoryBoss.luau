@@ -19,6 +19,7 @@ local Workspace = game:GetService("Workspace")
 
 local BossAI = require(ServerScriptService.ai.BossAI)
 local DataManager = require(ServerScriptService.modules.dataManager)
+local FallTracker = require(ServerScriptService.modules.FallTracker)
 local IchorDrops = require(ServerScriptService.modules.IchorDrops)
 local WorldEvents = require(ServerScriptService.modules.WorldEvents)
 local QuestManager = require(ServerScriptService.modules.QuestServer)
@@ -37,6 +38,9 @@ export type Replay = {
 	LockedHint: string,
 	Liturgy: number,
 	Shards: number,
+	-- True when the arena cannot be walked to: the altar sends the challengers there,
+	-- and a few seconds after the fight they come back to the altar.
+	Teleport: boolean?,
 }
 
 export type Config = {
@@ -77,6 +81,11 @@ local creditRadius = 240
 local riseDelay = 20
 -- How close to the altar a player must stand to call the boss, for the server check.
 local altarRange = 18
+-- For a teleporting altar: how close to it a player must stand to be sent along, how far
+-- around the arena center they land, and how long after the fight they stay.
+local partyRange = 25
+local landingRadius = 14
+local returnDelay = 6
 -- Seconds between two paid replays of one boss for one player.
 local spoilsCooldown = 3600
 
@@ -88,6 +97,31 @@ local function rootOf(player: Player): BasePart?
 		return root :: BasePart
 	end
 	return nil
+end
+
+-- Moves a player's character to a point, facing another, without fall damage.
+local function sendTo(player: Player, position: Vector3, facing: Vector3)
+	local character = player.Character
+	if not character then
+		return
+	end
+	pcall(function()
+		player:RequestStreamAroundAsync(position, 5)
+	end)
+	FallTracker.Reset(character)
+	local flatFacing = Vector3.new(facing.X, position.Y, facing.Z)
+	character:PivotTo(
+		CFrame.lookAt(position + Vector3.new(0, 3, 0), flatFacing + Vector3.new(0, 3, 0))
+	)
+end
+
+-- Spreads a group on a ring around a center and sends each one there.
+local function sendGroup(players: { Player }, center: Vector3, radius: number)
+	for i, player in ipairs(players) do
+		local angle = (i - 1) / math.max(#players, 1) * math.pi * 2
+		local spot = center + Vector3.new(math.cos(angle) * radius, 0, math.sin(angle) * radius)
+		sendTo(player, StoryBoss.Ground(spot), center)
+	end
 end
 
 local function markerFolder(): Folder
@@ -204,6 +238,8 @@ function StoryBoss.Register(config: Config)
 	local replay = config.Replay
 	local spoilsKey = "Replay:" .. config.Event
 	local boss = nil
+	-- The players a teleporting altar sent to the arena, to bring back afterwards.
+	local sent = {}
 	local riseAllowedAt = 0
 	local lastSeenAt = 0
 
@@ -286,6 +322,25 @@ function StoryBoss.Register(config: Config)
 			paySpoils(player)
 		end
 
+		if #sent > 0 then
+			local group = sent
+			sent = {}
+			task.delay(returnDelay, function()
+				local altar = Workspace:FindFirstChild(replay.Altar)
+				if not altar or not altar.PrimaryPart then
+					return
+				end
+				local home = {}
+				for _, player in ipairs(group) do
+					local root = rootOf(player)
+					if root and (root.Position - arena).Magnitude <= creditRadius then
+						table.insert(home, player)
+					end
+				end
+				sendGroup(home, altar.PrimaryPart.Position, 7)
+			end)
+		end
+
 		if yielded then
 			local model = current.Model
 			stateManager.SetStun(model, true, 10)
@@ -322,6 +377,15 @@ function StoryBoss.Register(config: Config)
 
 		boss = spawned
 		lastSeenAt = os.clock()
+		spawned.OnPhase = function(phase)
+			WorldEvents.Announce(
+				phase.Title,
+				phase.Body,
+				config.Color,
+				within(creditRadius, eligible),
+				config.BannerStyle
+			)
+		end
 		WorldEvents.Announce(
 			config.RiseTitle,
 			config.RiseBody,
@@ -375,9 +439,28 @@ function StoryBoss.Register(config: Config)
 				)
 				return
 			end
-			local challengers = within(creditRadius, eligible)
+			local challengers
+			if replay.Teleport then
+				challengers = {}
+				for _, other in ipairs(Players:GetPlayers()) do
+					local otherRoot = rootOf(other)
+					if
+						otherRoot
+						and (otherRoot.Position - altar.PrimaryPart.Position).Magnitude <= partyRange
+						and eligible(other)
+					then
+						table.insert(challengers, other)
+					end
+				end
+			else
+				challengers = within(creditRadius, eligible)
+			end
 			if not table.find(challengers, player) then
 				table.insert(challengers, player)
+			end
+			if replay.Teleport then
+				sent = challengers
+				sendGroup(challengers, arena, landingRadius)
 			end
 			rise(challengers)
 		end)
@@ -402,6 +485,7 @@ function StoryBoss.Register(config: Config)
 				elseif os.clock() - lastSeenAt > leashTime then
 					BossAI.Despawn(boss)
 					boss = nil
+					sent = {}
 					riseAllowedAt = os.clock() + riseDelay
 				end
 			elseif config.QuestId and not config.AltarOnly and os.clock() >= riseAllowedAt then
