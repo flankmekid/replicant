@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: MIT
 --
 -- The boss AI: aggro by threat, a player-like moveset (M1 chain, crit, E strike,
--- dash, block, parry), reactions to the player's attacks, and AOE attacks. MobServer
--- spawns bosses and calls Update.
+-- dash, block, parry, and the Shackles kit), reactions to the player's attacks, and AOE
+-- attacks. MobServer spawns bosses and calls Update.
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
@@ -16,6 +16,8 @@ local dmgModule = require(ServerScriptService.modules.damageCalculator)
 local DownedManager = require(ServerScriptService.modules.DownedManager)
 local ParryService = require(ServerScriptService.modules.parryService)
 local IchorDrops = require(ServerScriptService.modules.IchorDrops)
+local FallTracker = require(ServerScriptService.modules.FallTracker)
+local animationHandler = require(ReplicatedStorage.modules.animationHandler)
 
 local BossAI = {}
 
@@ -880,6 +882,300 @@ local function bossParry(boss, target, cfg)
 	return true
 end
 
+-- The Shackles kit, for a boss with Kit = "Shackles": the Oni's own Gohadoken, Asura
+-- Glide, and Messatsu, cast the way SkillFunctions casts them for a player.
+
+local function kitSound(boss, sound)
+	local root = boss.Model.PrimaryPart
+	if not sound or not root then
+		return
+	end
+	local clone = sound:Clone()
+	clone.Parent = root
+	clone:Play()
+	game.Debris:AddItem(clone, clone.TimeLength + 0.5)
+end
+
+local function kitGlow(boss, armName)
+	local arm = boss.Model:FindFirstChild(armName)
+	local gripName = if armName == "Left Arm" then "LeftGripAttachment" else "RightGripAttachment"
+	local attachment = arm and arm:FindFirstChild(gripName)
+	local glow = ReplicatedStorage.Magic.PurpleGlow.Glow:Clone()
+	glow.Parent = arm
+	if attachment then
+		glow.Position = attachment.Position
+	end
+	return glow
+end
+
+local function bossGohadoken(boss, target, cfg)
+	boss.GohadokenCooldown = os.clock() + (cfg.GohadokenCooldown or 6)
+	local root = boss.Model.PrimaryPart
+	faceTarget(boss, target.PrimaryPart.Position)
+	stateManager.SetState(boss.Model, "CantAnything", true, 0.85)
+	if boss.Animations.Gohadoken then
+		boss.Animations.Gohadoken:Play(0.1)
+	end
+	kitSound(boss, ReplicatedStorage.assets.sounds.magic.Fire)
+	local glow = kitGlow(boss, "Right Arm")
+
+	task.wait(0.75)
+	glow:Destroy()
+	if not isAlive(boss.Model) or bossLocked(boss) or not isAlive(target) then
+		return
+	end
+	faceTarget(boss, target.PrimaryPart.Position)
+	local aim = (target.PrimaryPart.Position - root.Position) * Vector3.new(1, 0, 1)
+	if aim.Magnitude < 0.1 then
+		aim = root.CFrame.LookVector
+	end
+	aim = aim.Unit
+
+	local fireball = ReplicatedStorage.Magic.Fireball:Clone()
+	fireball.CFrame = CFrame.lookAt(root.Position, root.Position + aim)
+		* CFrame.Angles(0, math.rad(90), 0)
+	fireball.Parent = workspace
+	fireball.BodyVelocity.Velocity = aim * (cfg.GohadokenSpeed or 75)
+	game.Debris:AddItem(fireball, 3)
+
+	local hitbox, success = HitbloxClass.new({
+		SizeOrPart = 8,
+		SpatialOption = "InRadius",
+		DebounceTime = 1,
+		Debug = false,
+		Blacklist = { boss.Model },
+	})
+	if not success or not hitbox then
+		return
+	end
+	hitbox:WeldTo(fireball)
+	local spent = false
+	hitbox.HitSomeone:Connect(function(hitCharsTable)
+		for _, hit in pairs(hitCharsTable) do
+			if spent or not isAlive(hit) or not Players:GetPlayerFromCharacter(hit) then
+				continue
+			end
+			spent = true
+			local result = resolveHit(boss, hit, cfg.GohadokenDamage or 14, 25, false)
+			if result == "hit" then
+				kitSound(boss, ReplicatedStorage.assets.sounds.magic.Explosion)
+			end
+			hitbox:Destroy()
+			fireball:Destroy()
+			return
+		end
+	end)
+	hitbox:Start()
+	task.delay(3, function()
+		if not spent then
+			hitbox:Destroy()
+		end
+	end)
+end
+
+local function bossAsuraGlide(boss, target, cfg)
+	boss.GlideCooldown = os.clock() + (cfg.GlideCooldown or 2.5)
+	local root = boss.Model.PrimaryPart
+	faceTarget(boss, target.PrimaryPart.Position)
+	stateManager.SetState(boss.Model, "Dodging", true, 0.3)
+	stateManager.SetState(boss.Model, "CantAnything", true, 0.4)
+	kitSound(boss, ReplicatedStorage.assets.sounds.OniDash)
+	if boss.Animations.Dash then
+		boss.Animations.Dash:Play(0.05)
+	end
+	local toward = (target.PrimaryPart.Position - root.Position) * Vector3.new(1, 0, 1)
+	local direction = if toward.Magnitude > 0.1 then toward.Unit else root.CFrame.LookVector
+	local bv = Instance.new("BodyVelocity")
+	bv.MaxForce = Vector3.new(80000, 0, 80000)
+	bv.Velocity = direction * (cfg.GlideSpeed or 60)
+	bv.Parent = root
+	game.Debris:AddItem(bv, 0.4)
+	task.wait(0.4)
+end
+
+-- The grab: two seconds of blows on a held victim, then a throw. Only a dodge escapes it.
+local function messatsuGrab(boss, victim, cfg)
+	local root = boss.Model.PrimaryPart
+	local victimRoot = victim:FindFirstChild("HumanoidRootPart")
+	local victimHum = victim:FindFirstChildOfClass("Humanoid")
+	if not victimRoot or not victimHum then
+		return
+	end
+
+	for _, mover in ipairs(root:GetChildren()) do
+		if mover:IsA("BodyVelocity") then
+			mover:Destroy()
+		end
+	end
+	local shield = Instance.new("ForceField")
+	shield.Visible = false
+	shield.Parent = boss.Model
+	game.Debris:AddItem(shield, 2)
+
+	victimHum.AutoRotate = false
+	for _, part in ipairs(victim:GetChildren()) do
+		if part:IsA("BasePart") then
+			part.CanCollide = false
+		end
+	end
+	FallTracker.Reset(victim)
+	victimRoot.CFrame = root.CFrame
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = root
+	weld.Part1 = victimRoot
+	weld.Parent = boss.Model
+
+	stateManager.SetStun(victim, true, 2)
+	stateManager.SetState(victim, "CantAnything", true, 2)
+	if boss.Animations.MessatsuGrab then
+		boss.Animations.MessatsuGrab:Play(0.05)
+	end
+	animationHandler.LoadAnim(victim, "UltHitDefender", "rbxassetid://73915210544765", nil, false)
+	local glow = kitGlow(boss, "Left Arm")
+	game.Debris:AddItem(glow, 2.15)
+	kitSound(boss, ReplicatedStorage.assets.sounds.PunchHit)
+
+	task.wait(2)
+	weld:Destroy()
+	for _, part in ipairs(victim:GetChildren()) do
+		if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+			part.CanCollide = true
+		end
+	end
+	victimHum.AutoRotate = true
+	if not isAlive(victim) then
+		return
+	end
+	local damage = cfg.MessatsuDamage or 40
+	dmgModule.CalculateDamage(boss.Model, victim, damage, 0, true, "Skill")
+	kitSound(boss, ReplicatedStorage.assets.sounds.DeadSound)
+	local player = Players:GetPlayerFromCharacter(victim)
+	if player then
+		recordThreat(boss, player, damage)
+	end
+	require(ServerScriptService.modules.ragdollManager).Ragdoll(victim, 1.5)
+	local throw = Instance.new("BodyVelocity")
+	throw.MaxForce = Vector3.new(25000, 0, 25000)
+	throw.Velocity = root.CFrame.LookVector * 60
+	throw.Parent = victimRoot
+	game.Debris:AddItem(throw, 0.3)
+end
+
+local function bossMessatsu(boss, target, cfg)
+	boss.MessatsuCooldown = os.clock() + (cfg.MessatsuCooldown or 20)
+	local root = boss.Model.PrimaryPart
+	local windup = cfg.MessatsuWindup or 1.5
+	faceTarget(boss, target.PrimaryPart.Position)
+	stateManager.SetState(boss.Model, "CantAnything", true, windup + 0.7)
+	if boss.Animations.MessatsuWindup then
+		boss.Animations.MessatsuWindup:Play(0.1)
+	end
+
+	local dangerFX = ReplicatedStorage.assets.FX.danger:Clone()
+	local dangerWeld = Instance.new("WeldConstraint")
+	dangerWeld.Parent = dangerFX
+	dangerFX.Parent = boss.Model
+	dangerFX.CFrame = root.CFrame * CFrame.new(0, 5, 0)
+	dangerWeld.Part0 = root
+	dangerWeld.Part1 = dangerFX
+	TweenService:Create(
+		dangerFX,
+		TweenInfo.new(0.5, Enum.EasingStyle.Cubic, Enum.EasingDirection.InOut),
+		{ Transparency = 1, Color = Color3.fromRGB(255, 0, 0) }
+	):Play()
+	game.Debris:AddItem(dangerFX, 1.5)
+	kitSound(boss, ReplicatedStorage.assets.sounds:FindFirstChild("DANGER"))
+
+	task.wait(windup)
+	if not isAlive(boss.Model) or bossLocked(boss) or not isAlive(target) then
+		return
+	end
+	faceTarget(boss, target.PrimaryPart.Position)
+	kitSound(boss, ReplicatedStorage.assets.sounds.OniDash)
+	if boss.Animations.MessatsuDash then
+		boss.Animations.MessatsuDash:Play(0.05)
+	end
+	lungeForward(boss, 45, 0.4)
+
+	local hitbox, success = HitbloxClass.new({
+		SizeOrPart = Vector3.new(6, 6, 6),
+		SpatialOption = "InBox",
+		DebounceTime = 0.5,
+		Blacklist = { boss.Model },
+	})
+	if not success or not hitbox then
+		return
+	end
+	hitbox:WeldTo(root, CFrame.new(1, -1, -4))
+	local victim = nil
+	local dodged = {}
+	hitbox.HitSomeone:Connect(function(hitCharsTable)
+		for _, hit in pairs(hitCharsTable) do
+			if victim or dodged[hit] then
+				continue
+			end
+			if not isAlive(hit) or not Players:GetPlayerFromCharacter(hit) then
+				continue
+			end
+			if stateManager.GetState(hit, "Dodging") then
+				dodged[hit] = true
+				kitSound(boss, ReplicatedStorage.assets.sounds.Dodged)
+				continue
+			end
+			victim = hit
+		end
+	end)
+	hitbox:Start()
+	task.wait(0.45)
+	hitbox:Destroy()
+	if victim and isAlive(boss.Model) and not bossLocked(boss) then
+		stateManager.SetState(boss.Model, "CantAnything", true, 2.4)
+		messatsuGrab(boss, victim, cfg)
+	end
+end
+
+-- Casts one Shackles move if the moment calls for one, and says whether it did.
+local function shacklesTurn(boss, target, cfg, dist)
+	local now = os.clock()
+	if dist > cfg.AttackRange + 2 then
+		if
+			dist >= 14
+			and dist <= (cfg.GohadokenRange or 60)
+			and now >= (boss.GohadokenCooldown or 0)
+		then
+			bossGohadoken(boss, target, cfg)
+			return true
+		end
+		if dist <= (cfg.GlideRange or 32) and now >= (boss.GlideCooldown or 0) then
+			bossAsuraGlide(boss, target, cfg)
+			return true
+		end
+		return false
+	end
+	if now >= (boss.MessatsuCooldown or 0) and math.random() < (cfg.MessatsuChance or 0.3) then
+		bossMessatsu(boss, target, cfg)
+		return true
+	end
+	return false
+end
+
+-- Whether a player-like boss out of melee reach has a ranged move ready. Without one it
+-- walks in.
+local function rangedReady(boss, cfg, dist)
+	local now = os.clock()
+	if dist <= (cfg.ERange or 28) and now >= (boss.ECooldown or 0) then
+		return true
+	end
+	if cfg.Kit ~= "Shackles" then
+		return false
+	end
+	local fireball = dist >= 14
+		and dist <= (cfg.GohadokenRange or 60)
+		and now >= (boss.GohadokenCooldown or 0)
+	local glide = dist <= (cfg.GlideRange or 32) and now >= (boss.GlideCooldown or 0)
+	return fireball or glide
+end
+
 local function handlePlayerLikeAttack(boss, target, cfg)
 	boss.IsAttacking = true
 	boss.AttackCycle = (boss.AttackCycle or 0) + 1
@@ -911,6 +1207,11 @@ local function handlePlayerLikeAttack(boss, target, cfg)
 				return
 			end
 		end
+	end
+
+	if cfg.Kit == "Shackles" and shacklesTurn(boss, target, cfg, dist) then
+		boss.IsAttacking = false
+		return
 	end
 
 	if
@@ -1450,8 +1751,6 @@ function BossAI.Update(boss)
 		return
 	end
 
-	local engageRange = cfg.PlayerLike and (cfg.ERange or 28) or cfg.AttackRange
-
 	if dist <= cfg.AttackRange then
 		boss.Model.Humanoid:MoveTo(root.Position)
 		if boss.Animations.Walk.IsPlaying then
@@ -1464,12 +1763,7 @@ function BossAI.Update(boss)
 			boss.IsAttacking = true
 			task.spawn(dispatchAttack, boss, target, cfg)
 		end
-	elseif
-		cfg.PlayerLike
-		and dist <= engageRange
-		and os.clock() >= (boss.ECooldown or 0)
-		and not boss.IsAttacking
-	then
+	elseif cfg.PlayerLike and rangedReady(boss, cfg, dist) and not boss.IsAttacking then
 		boss.IsAttacking = true
 		task.spawn(dispatchAttack, boss, target, cfg)
 	else

@@ -131,9 +131,8 @@ LoreConfig.Entries = {
 		Kind = "Journal",
 		Position = Vector3.new(421, 197, -2648),
 		Text = {
-			"Specimen eleven has taken root. It has a pulse. It turns its face to the light, and lately it turns its face to us.",
-			"We set out to grow a forest that would not die. It doesn't do much of anything else, except wait.",
-			"Note for the council: stop calling them specimens. They have started calling themselves 'Verdis'.",
+			"The eleventh specimen has taken root. The experiments appear to be advancing steadily.",
+			"Soon, the Verdis will gain their own consciousness, and be able to defend the Wound by themselves.",
 		},
 	},
 
@@ -164,8 +163,7 @@ LoreConfig.Entries = {
 		Region = "Ashenmere",
 		Kind = "Account",
 		Text = {
-			"Red fog on the water. My brothers kneel in the ash, and do not get up.",
-			"Written on the back of a clan crest in a steady hand. The Trembling Samurai says it was his brother's. He says his brother was the brave one.",
+			"Red-red fog in the water. What can I say for my brothers, for they have been sent away from their mothers. Towards this fate I shall go too.",
 		},
 	},
 	wick_answer = {
@@ -175,7 +173,6 @@ LoreConfig.Entries = {
 		Text = {
 			"The golems came first. Before the Verdis. The Elezen wanted a guardian that would not eat, or sleep, or ask to be paid.",
 			"Wood for patience. Stone for weight. When neither was enough, they bound the two together and called it an amalgam. It did not like being two things.",
-			"The forest kept them. The forest keeps everything. That is what a wound does.",
 		},
 	},
 	yuna_note = {
@@ -215,8 +212,8 @@ LoreConfig.Entries = {
 		Kind = "Echo",
 		Position = Vector3.new(570, 213, 640),
 		Text = {
-			"Hold the tether. Hold it. When it opens, take what spills and let the Warden have the rest.",
-			"The Hierophant says the Void gives back what is given to it. We have given it a great deal.",
+			"The tether shall be held at all costs. Holding onto it is crucial for our species' survival.",
+			"Sidurgu, you go first, and I shall follow.",
 		},
 	},
 	surface_echo = {
@@ -225,8 +222,7 @@ LoreConfig.Entries = {
 		Kind = "Echo",
 		Position = Vector3.new(2196, -76, 2128),
 		Text = {
-			"Quiet. So quiet. I can hear my own blood.",
-			"I can hear something else's.",
+			"Quiet... So quiet, I can hear my own blood.",
 		},
 	},
 
@@ -238,9 +234,9 @@ LoreConfig.Entries = {
 		Position = Vector3.new(2798, 147, -3250),
 		Text = {
 			"To every walker still loyal:",
-			"The Void is slowing because it is full. For a thousand years it has held the King's ruin, and it can hold no more. We will open it gently, rift by rift, and take the overflow before the overflow takes the world.",
-			"Every shard we sell is a shard that does not drown a village. Remember that when the Wardens come through.",
-			"Sidurgu disagrees. Sidurgu always disagrees. If Sidurgu comes, do not speak to Sidurgu.",
+			"The Void hasn't stopped its advance. It merely slowed down since it didn't need to consume any more.",
+			"Its appetite for destruction was filled up when it swallowed the previous world whole. For now, its hunger is sated.",
+			"But in its slowness it's become deceptive. For it is still going, but we will prevail. We will open the rifts, one by one, such that we can finally put and end to the Void's hunger.",
 			"When we have shards enough, we go to the Azim. Hierophant Caelis.",
 		},
 	},
@@ -250,9 +246,8 @@ LoreConfig.Entries = {
 		Kind = "Journal",
 		Position = Vector3.new(2786, 147, -3268),
 		Text = {
-			"Sold to the woman at the night camps: 40. 55. 70. 120. 200.",
-			"She never asks where they come from. She only asks when the next rift opens.",
-			"In the margin, in different ink: she knows before we do.",
+			"We sold the shards to the mysterious woman who came to us at night.",
+			"She told us to keep gathering the shards, bringing them to her. Are we doing the right thing here?",
 		},
 	},
 	vw_letter = {
@@ -262,8 +257,8 @@ LoreConfig.Entries = {
 		Position = Vector3.new(2810, 147, -3268),
 		Text = {
 			"Sidurgu,",
-			"You were right, and I am too frightened to say it where Caelis can hear. She does not sleep anymore. None of the ones who drank from the rifts sleep anymore.",
-			"If you read this, go to the Azim before she does. Bring someone who is not afraid of falling.",
+			"You were right, and I am too frightened to say anywhere where Caelis can hear me. I haven't seen her sleep in days. We shouldn't have drank from those rifts.",
+			"If you read this, go to the Azim before she does. She must be stopped at all costs.",
 			"Enkara.",
 		},
 	},

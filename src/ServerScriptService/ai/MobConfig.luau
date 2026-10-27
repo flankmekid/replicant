@@ -474,4 +474,62 @@ do
 	MobConfig.Mobs.Caelis = caelis
 end
 
+-- The Oni in his trial form, for the Trial of the Mara (MaraTrialServer). He fights with
+-- the Shackles: their M1s, M2, and E, Gohadoken, Asura Glide in place of a roll, and
+-- Messatsu. He has no AOE attacks and drops nothing: the trial pays.
+do
+	local oni = table.clone(MobConfig.Mobs.MasterKnight)
+	oni.Health = 1100
+	oni.WalkSpeed = 30
+	oni.M1Damage = 13
+	oni.M1Windup = 0.45
+	oni.M1HitGap = 0.3
+	oni.CritDamage = 24
+	oni.EDamage = 16
+	oni.ERange = 22
+	oni.DashChance = 0.55
+	oni.ParryChance = 0.25
+	oni.LiturgyWorth = 0
+	oni.QuestId = nil
+	oni.XPWeapon = "Fists"
+	oni.XPAmount = 0
+	oni.IchorChance = 0
+	oni.NPCHideRange = 400
+	oni.AOEAttacks = nil
+
+	oni.Kit = "Shackles"
+	oni.GohadokenDamage = 16
+	oni.GohadokenCooldown = 7
+	oni.GohadokenRange = 60
+	oni.GlideCooldown = 2.5
+	oni.GlideRange = 32
+	oni.GlideSpeed = 60
+	oni.MessatsuDamage = 38
+	oni.MessatsuCooldown = 18
+	oni.MessatsuChance = 0.35
+	oni.MessatsuWindup = 1.5
+
+	oni.Animations = {
+		Idle = "rbxassetid://76184287408728", -- The Shackles idle.
+		SlowWalk = "rbxassetid://15349948682",
+		Walk = "rbxassetid://15349948682",
+		Attack = { "rbxassetid://91594781717410" },
+		M1Chain = {
+			"rbxassetid://91594781717410",
+			"rbxassetid://85174374982448",
+			"rbxassetid://126029733860542",
+			"rbxassetid://83421056516300",
+			"rbxassetid://127652739314319",
+		},
+		Crit = "rbxassetid://112488887193091", -- The Shackles M2.
+		EStrike = "rbxassetid://129341879780968", -- The Shackles E.
+		Dash = "rbxassetid://84494630442432", -- Asura Glide.
+		Gohadoken = "rbxassetid://97583385902594",
+		MessatsuWindup = "rbxassetid://108425878268854",
+		MessatsuDash = "rbxassetid://89337388294441",
+		MessatsuGrab = "rbxassetid://101513335589823",
+	}
+	MobConfig.Mobs.OniTrial = oni
+end
+
 return MobConfig
