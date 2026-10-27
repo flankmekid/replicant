@@ -15,12 +15,18 @@ local AnimationHandler = require(game.ReplicatedStorage.modules.animationHandler
 local StateHandler = require(game.ReplicatedStorage.modules.stateHandler)
 local StatScaling = require(game.ReplicatedStorage.modules.StatScaling)
 local DownedManager = require(ServerScriptService.modules.DownedManager)
+local PartyService = require(ServerScriptService.modules.PartyService)
+local BossClaims = require(ServerScriptService.modules.BossClaims)
 
 local DamageNumberRemote = game.ReplicatedStorage.remotes:WaitForChild("DamageNumber")
 local CameraShakeRemote = game.ReplicatedStorage.remotes:WaitForChild("CameraShake")
 
 -- Damage above which a hit shakes the camera, the same as the red damage indicator.
 local shakeDamageThreshold = 20
+-- A party member's hit on another deals this share of its damage, and never stuns: it
+-- lifts the stun the hit set and holds off new ones for allyStunGuard seconds.
+local allyDamageShare = 0.1
+local allyStunGuard = 0.3
 
 -- Reads a stat from a character attribute, then from PlayerStats, for players and NPCs.
 local function getStatValue(character, statName, defaultValue)
@@ -96,8 +102,23 @@ function module.CalculateDamage(
 
 	local targetPlayer = Players:GetPlayerFromCharacter(targetChar)
 	local attackerPlayer = Players:GetPlayerFromCharacter(attackerChar)
+	local allies = PartyService.AreAllies(attackerPlayer, targetPlayer)
 
-	if targetPlayer and attackerPlayer then
+	-- Another group's claimed boss takes nothing from outsiders.
+	if
+		attackerPlayer
+		and not targetPlayer
+		and not BossClaims.Allows(targetChar, attackerPlayer)
+	then
+		return
+	end
+
+	if allies then
+		targetChar:SetAttribute("StunImmuneUntil", workspace:GetServerTimeNow() + allyStunGuard)
+		StateHandler.SetStun(targetChar, false)
+	end
+
+	if targetPlayer and attackerPlayer and not allies then
 		CombatManager.TagPlayer(targetPlayer, attackerPlayer)
 		CombatManager.TagPlayer(attackerPlayer, targetPlayer)
 
@@ -157,6 +178,9 @@ function module.CalculateDamage(
 		defBoost = 1
 	end
 	local finalDamage = rawDamage / defBoost
+	if allies then
+		finalDamage *= allyDamageShare
+	end
 
 	local wasDowned = DownedManager.CheckDownedCondition(targetChar, finalDamage, isInstantKill)
 
@@ -226,7 +250,7 @@ function module.CalculateDamage(
 
 	-- An armored target does not flinch, so the hit animation does not cancel their
 	-- swing or cast. They still take the damage.
-	if not targetChar:GetAttribute("HyperArmor") then
+	if not targetChar:GetAttribute("HyperArmor") and not allies then
 		local animID = (math.random(1, 100) < 50) and "rbxassetid://96311777205911"
 			or "rbxassetid://111089735892609"
 		local anim = Instance.new("Animation")
@@ -241,7 +265,7 @@ function module.CalculateDamage(
 	end
 
 	-- Weapon hits already have their per-move hitstun from CombatCore.
-	if dmgType ~= "Weapon" then
+	if dmgType ~= "Weapon" and not allies then
 		StateHandler.SetStun(targetChar, true, stunOverride or 0.85, stunSpeedOverride or 2)
 	end
 

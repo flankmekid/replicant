@@ -15,6 +15,12 @@ function Manager:Ragdoll(Duration)
 	-- duration is ignored.
 	if self:GetAttribute("Downed") then
 		Duration = nil
+	else
+		-- A party member's hit just landed, and allies never knock each other down.
+		local immuneUntil = self:GetAttribute("StunImmuneUntil")
+		if immuneUntil and workspace:GetServerTimeNow() < immuneUntil then
+			return
+		end
 	end
 
 	M.Ragdoll(self, Duration)

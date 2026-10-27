@@ -2,14 +2,17 @@
 --
 -- Quest bosses that rise for the players who need them. A story boss is a MobConfig boss
 -- with its own name, more health, and Void or Order trappings. It rises at its arena
--- when a player at the boss step of its quest comes near, gives up when no such player
--- stays near, and on death signals its event to every such player close by, so a whole
--- group gets the credit.
+-- when a player at the boss step of its quest comes near, for that player and their
+-- party, gives up when none of them stays near, and on death signals its event to each
+-- of them close by.
 --
 -- A boss with a Replay also has a challenge altar near its arena. A player it unlocks
--- for (most often one who has finished its quest) can call it there at any time, and
--- anyone near who has it unlocked fights along. Its Liturgy and Void Shards pay out once
--- an hour per player; a fight inside that hour pays nothing.
+-- for (most often one who has finished its quest) can call it there at any time, with
+-- their party. Its Liturgy and Void Shards pay out once an hour per player; a fight
+-- inside that hour pays nothing.
+--
+-- Only one group fights a boss at a time. While it is up, nobody else can call it, and
+-- it belongs to that group (BossClaims).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -23,6 +26,8 @@ local FallTracker = require(ServerScriptService.modules.FallTracker)
 local IchorDrops = require(ServerScriptService.modules.IchorDrops)
 local WorldEvents = require(ServerScriptService.modules.WorldEvents)
 local QuestManager = require(ServerScriptService.modules.QuestServer)
+local BossClaims = require(ServerScriptService.modules.BossClaims)
+local PartyService = require(ServerScriptService.modules.PartyService)
 local WorldAnchors = require(ReplicatedStorage.modules.WorldAnchors)
 local stateManager = require(ReplicatedStorage.modules.stateHandler)
 
@@ -82,9 +87,9 @@ local creditRadius = 240
 local riseDelay = 20
 -- How close to the altar a player must stand to call the boss, for the server check.
 local altarRange = 18
--- For a teleporting altar: how close to it a player must stand to be sent along, how far
+-- For a teleporting altar: how close to it a party member must stand to be sent along, how far
 -- around the arena center they land, and how long after the fight they stay.
-local partyRange = 25
+local partyRange = 40
 local landingRadius = 14
 local returnDelay = 6
 -- Seconds between two paid replays of one boss for one player.
@@ -245,6 +250,9 @@ function StoryBoss.Register(config: Config)
 	local replay = config.Replay
 	local spoilsKey = "Replay:" .. config.Event
 	local boss = nil
+	-- The group in the current fight: the challenger and their party. Only they get
+	-- credit, keep the boss from leashing, and can fight it (BossClaims).
+	local fighters: { Player } = {}
 	-- The players a teleporting altar sent to the arena, to bring back afterwards.
 	local sent = {}
 	local riseAllowedAt = 0
@@ -271,6 +279,24 @@ function StoryBoss.Register(config: Config)
 
 	local function eligible(player: Player): boolean
 		return atStep(player) or replayer(player)
+	end
+
+	-- The fighters still close to the arena.
+	local function fightersWithin(radius: number): { Player }
+		local found = {}
+		for _, player in ipairs(fighters) do
+			local root = rootOf(player)
+			if player.Parent and root and (root.Position - arena).Magnitude <= radius then
+				table.insert(found, player)
+			end
+		end
+		return found
+	end
+
+	local function endFight()
+		boss = nil
+		fighters = {}
+		riseAllowedAt = os.clock() + riseDelay
 	end
 
 	-- Pays a replayer the boss's spoils, once an hour.
@@ -304,14 +330,14 @@ function StoryBoss.Register(config: Config)
 		if not current then
 			return
 		end
-		boss = nil
-		riseAllowedAt = os.clock() + riseDelay
+		local winners = fightersWithin(creditRadius)
+		endFight()
 
-		local winners = within(creditRadius, eligible)
-		-- Decide who replays before the signal, which may finish a first clear.
+		-- Everyone in the fight shares the spoils, except a player whose quest step this
+		-- fight finishes: the quest pays them. Decide before the signal.
 		local replayers = {}
 		for _, player in ipairs(winners) do
-			if replayer(player) then
+			if not atStep(player) then
 				table.insert(replayers, player)
 			end
 		end
@@ -370,13 +396,15 @@ function StoryBoss.Register(config: Config)
 	end
 
 	local function rise(challengers: { Player })
+		fighters = challengers
 		local spawned = BossAI.Spawn(config.Mob, CFrame.new(arena + Vector3.new(0, 3, 0)))
 		if not spawned then
 			warn(`[StoryBoss] Could not spawn {config.Mob} as {config.Name}.`)
-			riseAllowedAt = os.clock() + riseDelay
+			endFight()
 			return
 		end
 		spawned.Respawn = nil
+		BossClaims.Claim(spawned.Model, challengers)
 		local model = spawned.Model
 		model:SetAttribute("LiturgyWorth", 0)
 		local humanoid = model:FindFirstChildOfClass("Humanoid")
@@ -394,7 +422,7 @@ function StoryBoss.Register(config: Config)
 				phase.Title,
 				phase.Body,
 				config.Color,
-				within(creditRadius, eligible),
+				fightersWithin(creditRadius),
 				config.BannerStyle
 			)
 		end
@@ -434,12 +462,28 @@ function StoryBoss.Register(config: Config)
 			if (root.Position - altar.PrimaryPart.Position).Magnitude > altarRange then
 				return
 			end
-			if not eligible(player) then
-				WorldEvents.Announce(config.Name, replay.LockedHint, config.Color, { player })
+			if boss then
+				local leader = fighters[1]
+				local who = if leader then leader.DisplayName else "Someone"
+				WorldEvents.Announce(
+					config.Name,
+					`{who} is fighting it. Wait for them to finish.`,
+					config.Color,
+					{ player }
+				)
 				return
 			end
-			if boss then
-				WorldEvents.Announce(config.Name, "It has already risen.", config.Color, { player })
+			if not PartyService.IsLeader(player) then
+				WorldEvents.Announce(
+					config.Name,
+					"Only your party leader can challenge it.",
+					config.Color,
+					{ player }
+				)
+				return
+			end
+			if not eligible(player) then
+				WorldEvents.Announce(config.Name, replay.LockedHint, config.Color, { player })
 				return
 			end
 			if os.clock() < riseAllowedAt then
@@ -451,24 +495,17 @@ function StoryBoss.Register(config: Config)
 				)
 				return
 			end
-			local challengers
-			if replay.Teleport then
-				challengers = {}
-				for _, other in ipairs(Players:GetPlayers()) do
-					local otherRoot = rootOf(other)
-					if
-						otherRoot
-						and (otherRoot.Position - altar.PrimaryPart.Position).Magnitude <= partyRange
-						and eligible(other)
-					then
-						table.insert(challengers, other)
-					end
+			-- The challenger brings their party. To an island, only the members close
+			-- enough to the altar go along.
+			local challengers = {}
+			for _, member in ipairs(PartyService.GetMembers(player)) do
+				local memberRoot = rootOf(member)
+				local near = memberRoot
+					and (memberRoot.Position - altar.PrimaryPart.Position).Magnitude
+						<= partyRange
+				if member == player or not replay.Teleport or near then
+					table.insert(challengers, member)
 				end
-			else
-				challengers = within(creditRadius, eligible)
-			end
-			if not table.find(challengers, player) then
-				table.insert(challengers, player)
 			end
 			if replay.Teleport then
 				sent = challengers
@@ -492,18 +529,18 @@ function StoryBoss.Register(config: Config)
 				if boss.Dead then
 					continue
 				end
-				if #within(leashRadius, eligible) > 0 then
+				if #fightersWithin(leashRadius) > 0 then
 					lastSeenAt = os.clock()
 				elseif os.clock() - lastSeenAt > leashTime then
 					BossAI.Despawn(boss)
-					boss = nil
+					endFight()
 					sent = {}
-					riseAllowedAt = os.clock() + riseDelay
 				end
 			elseif config.QuestId and not config.AltarOnly and os.clock() >= riseAllowedAt then
-				local challengers = within(triggerRadius, atStep)
-				if #challengers > 0 then
-					rise(challengers)
+				-- The first player at the step to come near wakes it for their party.
+				local first = within(triggerRadius, atStep)[1]
+				if first then
+					rise(PartyService.GetMembers(first))
 				end
 			end
 		end

@@ -9,9 +9,10 @@
 --
 -- The map is drawn, not an image, so it stays sharp at any zoom. From the bottom up:
 -- the relief that WorldMapBaker bakes on the server, the zone names from
--- workspace.Locations and ZoneConfig, the spires, the world event markers, and a marker
--- with a facing arrow for the local character. MapTransform sets the base layout, and
--- the whole map turns inside a CanvasGroup, which clips turned content.
+-- workspace.Locations and ZoneConfig, the spires, the world event markers, the party
+-- members, and a marker with a facing arrow for the local character. MapTransform sets
+-- the base layout, and the whole map turns inside a CanvasGroup, which clips turned
+-- content.
 
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
@@ -819,6 +820,62 @@ local function restoreCameraZoom()
 	savedMaxZoom = nil
 end
 
+-- Party members show as round gold dots. A member too far away to stream in has no
+-- position on this client, so their dot hides.
+local partyDots: { [Player]: Frame } = {}
+
+local function partyDot(member: Player): Frame
+	local existing = partyDots[member]
+	if existing then
+		return existing
+	end
+	local dot = Instance.new("Frame")
+	dot.Name = "Party_" .. member.Name
+	dot.AnchorPoint = Vector2.new(0.5, 0.5)
+	dot.Size = UDim2.fromOffset(9, 9)
+	dot.BackgroundColor3 = C.gold
+	dot.BorderSizePixel = 0
+	dot.ZIndex = 4
+	local dotCorner = Instance.new("UICorner")
+	dotCorner.CornerRadius = UDim.new(1, 0)
+	dotCorner.Parent = dot
+	local dotStroke = Instance.new("UIStroke")
+	dotStroke.Color = C.bg
+	dotStroke.Thickness = 1.5
+	dotStroke.Parent = dot
+	dot.Parent = markerLayer
+	partyDots[member] = dot
+	return dot
+end
+
+local function updatePartyDots()
+	local id = player:GetAttribute("PartyId")
+	for member, dot in pairs(partyDots) do
+		if id == nil or not member.Parent or member:GetAttribute("PartyId") ~= id then
+			dot:Destroy()
+			partyDots[member] = nil
+		end
+	end
+	if id == nil then
+		return
+	end
+	for _, member in ipairs(Players:GetPlayers()) do
+		if member ~= player and member:GetAttribute("PartyId") == id then
+			local character = member.Character
+			local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local dot = partyDot(member)
+			if root then
+				local u, v = MapTransform.vectorToNormalized(root.Position)
+				local cu, cv = MapTransform.clampNormalized(u, v)
+				dot.Position = UDim2.fromScale(cu, cv)
+				dot.Visible = true
+			else
+				dot.Visible = false
+			end
+		end
+	end
+end
+
 local function update(dt: number)
 	local cam = Workspace.CurrentCamera
 	if cam then
@@ -841,6 +898,8 @@ local function update(dt: number)
 	if not dragging and os.clock() - lastPanAt > snapBackDelay then
 		pan = pan:Lerp(Vector2.zero, math.min(1, dt * snapBackRate))
 	end
+
+	updatePartyDots()
 
 	local hrp = getRootPart()
 	if not hrp then

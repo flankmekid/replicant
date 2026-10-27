@@ -17,6 +17,8 @@ local DownedManager = require(ServerScriptService.modules.DownedManager)
 local ParryService = require(ServerScriptService.modules.parryService)
 local IchorDrops = require(ServerScriptService.modules.IchorDrops)
 local GuardBarService = require(ServerScriptService.modules.GuardBarService)
+local BossClaims = require(ServerScriptService.modules.BossClaims)
+local PartyService = require(ServerScriptService.modules.PartyService)
 local FallTracker = require(ServerScriptService.modules.FallTracker)
 local animationHandler = require(ReplicatedStorage.modules.animationHandler)
 
@@ -26,6 +28,8 @@ local updateRate = 0.1
 local moveUpdateRate = 0.3
 local aggroLeashTime = 10
 local aoeWindup = 1.5
+-- Studs from a kill within which party members share its quest credit.
+local partyCreditRadius = 150
 
 local BossAtks = ReplicatedStorage.assets.BossAtks
 local parryHighlightTemplate = ReplicatedStorage.assets.FX:WaitForChild("parryHighlight")
@@ -136,7 +140,12 @@ local function rollAggro(boss, cfg)
 	local candidates = {}
 	for _, data in pairs(boss.ThreatTable) do
 		local player = data.Player
-		if player and player.Character and isPlayerTargetable(player.Character) then
+		if
+			player
+			and player.Character
+			and isPlayerTargetable(player.Character)
+			and BossClaims.Allows(boss.Model, player)
+		then
 			local dist = (player.Character.PrimaryPart.Position - boss.Model.PrimaryPart.Position).Magnitude
 			if dist <= cfg.SeekRange then
 				table.insert(candidates, { player = player, threat = data.Threat })
@@ -164,11 +173,11 @@ local function rollAggro(boss, cfg)
 	return candidates[1].player.Character
 end
 
-local function getClosestPlayer(position, seekRange)
+local function getClosestPlayer(position, seekRange, model)
 	local best, bestDist = nil, math.huge
 	for _, player in ipairs(Players:GetPlayers()) do
 		local char = player.Character
-		if char and isPlayerTargetable(char) then
+		if char and isPlayerTargetable(char) and BossClaims.Allows(model, player) then
 			local dist = (char.PrimaryPart.Position - position).Magnitude
 			if dist <= seekRange and dist < bestDist then
 				best = char
@@ -250,6 +259,9 @@ local function aoeCircle(boss, aoeDef, cfg)
 
 	local bossPos = root.Position
 	for _, player in ipairs(Players:GetPlayers()) do
+		if not BossClaims.Allows(boss.Model, player) then
+			continue
+		end
 		local char = player.Character
 		if not isPlayerTargetable(char) then
 			continue
@@ -306,6 +318,9 @@ local function aoeLine(boss, aoeDef, target, cfg)
 	local right = Vector3.new(forward.Z, 0, -forward.X)
 
 	for _, player in ipairs(Players:GetPlayers()) do
+		if not BossClaims.Allows(boss.Model, player) then
+			continue
+		end
 		local char = player.Character
 		if not isPlayerTargetable(char) then
 			continue
@@ -357,6 +372,9 @@ local function aoeDonut(boss, aoeDef, cfg)
 
 	local bossPos = root.Position
 	for _, player in ipairs(Players:GetPlayers()) do
+		if not BossClaims.Allows(boss.Model, player) then
+			continue
+		end
 		local char = player.Character
 		if not isPlayerTargetable(char) then
 			continue
@@ -418,6 +436,9 @@ local function aoeCone(boss, aoeDef, target, cfg)
 	local fwd = Vector3.new(forward.X, 0, forward.Z)
 
 	for _, player in ipairs(Players:GetPlayers()) do
+		if not BossClaims.Allows(boss.Model, player) then
+			continue
+		end
 		local char = player.Character
 		if not isPlayerTargetable(char) then
 			continue
@@ -513,6 +534,10 @@ local function resolveHit(boss, targetChar, damage, knockback, breaksGuard)
 	end
 
 	local player = Players:GetPlayerFromCharacter(targetChar)
+	-- A claimed boss leaves everyone outside its group alone.
+	if not BossClaims.Allows(boss.Model, player) then
+		return
+	end
 
 	if stateManager.GetState(targetChar, "Dodging") then
 		local sound = ReplicatedStorage.assets.sounds.Dodged:Clone()
@@ -1182,6 +1207,9 @@ local function checkPhase(boss)
 	playAt(boss.Model.PrimaryPart, ReplicatedStorage.assets.sounds:FindFirstChild("DANGER"))
 	local root = boss.Model.PrimaryPart
 	for _, player in ipairs(Players:GetPlayers()) do
+		if not BossClaims.Allows(boss.Model, player) then
+			continue
+		end
 		local char = player.Character
 		local charRoot = char and char:FindFirstChild("HumanoidRootPart")
 		if charRoot and (charRoot.Position - root.Position).Magnitude <= 14 then
@@ -1446,7 +1474,12 @@ local function bossMessatsu(boss, target, cfg)
 			if victim or dodged[hit] then
 				continue
 			end
-			if not isAlive(hit) or not Players:GetPlayerFromCharacter(hit) then
+			local hitPlayer = Players:GetPlayerFromCharacter(hit)
+			if
+				not isAlive(hit)
+				or not hitPlayer
+				or not BossClaims.Allows(boss.Model, hitPlayer)
+			then
 				continue
 			end
 			if stateManager.GetState(hit, "Dodging") then
@@ -1849,6 +1882,16 @@ local function onBossDeath(boss, cfg)
 			-- Kill steps of quests, such as heartwood from Wood Golems (StepEvents "Kill:<mob>").
 			if qm then
 				qm.Signal(topPlayer, "Kill:" .. boss.Name)
+				-- Party members close by get the quest credit too.
+				local deathAt = boss.Model.PrimaryPart.Position
+				for _, ally in
+					ipairs(PartyService.MembersNear(topPlayer, deathAt, partyCreditRadius))
+				do
+					if cfg.QuestId then
+						qm.IncrementProgress(ally, cfg.QuestId, 1)
+					end
+					qm.Signal(ally, "Kill:" .. boss.Name)
+				end
 			end
 			if cfg.ItemDrop and math.random() <= (cfg.ItemDropChance or 0) then
 				local irm = _G.ItemRewardManager
@@ -1954,7 +1997,7 @@ function BossAI.Update(boss)
 	end
 
 	if not boss.CurrentTarget then
-		local closest = getClosestPlayer(root.Position, cfg.SeekRange)
+		local closest = getClosestPlayer(root.Position, cfg.SeekRange, boss.Model)
 		if closest then
 			boss.CurrentTarget = closest
 			local player = Players:GetPlayerFromCharacter(closest)

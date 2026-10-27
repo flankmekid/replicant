@@ -1,12 +1,12 @@
 --!strict
 -- SPDX-License-Identifier: MIT
 --
--- Turns the Journal into a window with five tabs in its header: Quests, Titles,
--- Mastery, Lore, and Stats. QuestClient still opens and closes the Journal and fills
--- the Quests tab. This script makes a page frame for each of the other tabs
--- (TitlesPage, MasteryPage, LorePage, and StatsPage, in the JournalFrame), which
--- TitleSelector, ChronicleUI, LoreClient, and StatsClient fill, and shows the page of
--- the chosen tab. The chosen tab is in the Tab attribute of the
+-- Turns the Journal into a window with six tabs in its header: Quests, Titles,
+-- Mastery, Lore, Stats, and Party. QuestClient still opens and closes the Journal and
+-- fills the Quests tab. This script makes a page frame for each of the other tabs
+-- (TitlesPage, MasteryPage, LorePage, StatsPage, and PartyPage, in the JournalFrame),
+-- which TitleSelector, ChronicleUI, LoreClient, StatsClient, and PartyClient fill, and
+-- shows the page of the chosen tab. The chosen tab is in the Tab attribute of the
 -- JournalFrame, and it stays chosen while the Journal is closed.
 
 local Players = game:GetService("Players")
@@ -18,7 +18,7 @@ local header = journalFrame:WaitForChild("Header") :: GuiObject
 local questList = journalFrame:WaitForChild("QuestList") :: GuiObject
 local questDetail = journalFrame:WaitForChild("QuestDetail") :: GuiObject
 
-local tabs = { "Quests", "Titles", "Mastery", "Lore", "Stats" }
+local tabs = { "Quests", "Titles", "Mastery", "Lore", "Stats", "Party" }
 
 -- The header title colors: the chosen tab takes the old JOURNAL title color.
 local selectedColor = Color3.fromRGB(255, 201, 162)
@@ -35,7 +35,7 @@ local pageArea = {
 
 local pages: { [string]: GuiObject } = {}
 
-for _, name in ipairs({ "Titles", "Mastery", "Lore", "Stats" }) do
+for _, name in ipairs({ "Titles", "Mastery", "Lore", "Stats", "Party" }) do
 	local page = Instance.new("Frame")
 	page.Name = name .. "Page"
 	page.Position = pageArea.position
@@ -62,7 +62,7 @@ tabLayout.FillDirection = Enum.FillDirection.Horizontal
 tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 tabLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
-tabLayout.Padding = UDim.new(0, 28)
+tabLayout.Padding = UDim.new(0, 0)
 tabLayout.Parent = tabBar
 
 local tabButtons: { [string]: TextButton } = {}
@@ -87,12 +87,16 @@ for i, name in ipairs(tabs) do
 	local button = Instance.new("TextButton")
 	button.Name = name
 	button.LayoutOrder = i
-	button.AutomaticSize = Enum.AutomaticSize.X
-	button.Size = UDim2.fromScale(0, 0.9)
+	-- Each tab takes an equal share of the header, and its text shrinks to fit a small
+	-- screen.
+	button.Size = UDim2.fromScale(0.96 / #tabs, 0.9)
 	button.BackgroundTransparency = 1
 	button.AutoButtonColor = false
 	button.Font = Enum.Font.Bodoni
-	button.TextSize = 30
+	button.TextScaled = true
+	local textLimit = Instance.new("UITextSizeConstraint")
+	textLimit.MaxTextSize = 30
+	textLimit.Parent = button
 	button.Text = string.upper(name)
 	button.Parent = tabBar
 	tabButtons[name] = button

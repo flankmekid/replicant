@@ -16,6 +16,7 @@ local dmgModule = require(ServerScriptService.modules.damageCalculator)
 local DownedManager = require(ServerScriptService.modules.DownedManager)
 local ParryService = require(ServerScriptService.modules.parryService)
 local IchorDrops = require(ServerScriptService.modules.IchorDrops)
+local PartyService = require(ServerScriptService.modules.PartyService)
 
 local MobAI = {}
 
@@ -26,6 +27,8 @@ local updateRate = 0.1
 local moveUpdateRate = 0.3
 local losUpdateRate = 0.5
 local searchDuration = 10
+-- Studs from a kill within which party members share its quest credit.
+local partyCreditRadius = 150
 local searchWalkSpeedMult = 0.65
 local detectionFreezeTime = 0.25
 
@@ -576,6 +579,14 @@ local function onDeath(mob)
 		-- Kill steps of quests, such as heartwood from Wood Golems (StepEvents "Kill:<mob>").
 		if qm then
 			qm.Signal(topDealer, "Kill:" .. mob.Name)
+			-- Party members close by get the quest credit too.
+			local deathAt = mob.Model.PrimaryPart.Position
+			for _, ally in ipairs(PartyService.MembersNear(topDealer, deathAt, partyCreditRadius)) do
+				if cfg.QuestId then
+					qm.IncrementProgress(ally, cfg.QuestId, 1)
+				end
+				qm.Signal(ally, "Kill:" .. mob.Name)
+			end
 		end
 		if cfg.ItemDrop and math.random() <= (cfg.ItemDropChance or 0) then
 			local irm = _G.ItemRewardManager
