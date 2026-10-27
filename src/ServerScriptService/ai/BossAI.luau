@@ -122,6 +122,24 @@ local function loadAnimations(animator, animData)
 	return result
 end
 
+-- Starts one of the boss's animations and stops every other one it is playing, so a new
+-- move never plays over the last. The others fade out as this one fades in. Takes the
+-- arguments of AnimationTrack:Play().
+local function playAnim(boss, track, fadeTime, weight, speed)
+	if not track then
+		return
+	end
+	local fade = fadeTime or 0.1
+	for _, other in ipairs(boss.Animator:GetPlayingAnimationTracks()) do
+		if other ~= track then
+			other:Stop(fade)
+		end
+	end
+	-- The AnimationPlayed handler in Spawn skips the track started here.
+	boss.LastAnim = track
+	track:Play(fade, weight or 1, speed or 1)
+end
+
 local function recordThreat(boss, player, amount)
 	if not boss.ThreatTable then
 		boss.ThreatTable = {}
@@ -230,7 +248,7 @@ end
 
 local function aoeCircle(boss, aoeDef, cfg)
 	if boss.Animations.AOE and boss.Animations.AOE.Circle then
-		boss.Animations.AOE.Circle:Play()
+		playAnim(boss, boss.Animations.AOE.Circle)
 	end
 	playSound(boss, "Charge")
 
@@ -278,7 +296,7 @@ end
 
 local function aoeLine(boss, aoeDef, target, cfg)
 	if boss.Animations.AOE and boss.Animations.AOE.Line then
-		boss.Animations.AOE.Line:Play()
+		playAnim(boss, boss.Animations.AOE.Line)
 	end
 	playSound(boss, "Charge")
 
@@ -341,7 +359,7 @@ end
 
 local function aoeDonut(boss, aoeDef, cfg)
 	if boss.Animations.AOE and boss.Animations.AOE.Donut then
-		boss.Animations.AOE.Donut:Play()
+		playAnim(boss, boss.Animations.AOE.Donut)
 	end
 	playSound(boss, "Charge")
 
@@ -391,7 +409,7 @@ end
 
 local function aoeCone(boss, aoeDef, target, cfg)
 	if boss.Animations.AOE and boss.Animations.AOE.Cone then
-		boss.Animations.AOE.Cone:Play()
+		playAnim(boss, boss.Animations.AOE.Cone)
 	end
 	playSound(boss, "Charge")
 
@@ -568,7 +586,7 @@ local function resolveHit(boss, targetChar, damage, knockback, breaksGuard)
 			local t = boss.Model.Humanoid:LoadAnimation(a)
 			a:Destroy()
 			t.Priority = Enum.AnimationPriority.Action4
-			t:Play()
+			playAnim(boss, t)
 		end
 		pcall(function()
 			boss.Model["Right Arm"].parry:Play()
@@ -733,7 +751,7 @@ local function bossCrit(boss, target, cfg)
 	stateManager.SetState(boss.Model, "CantAnything", true, (cfg.CritWindup or 1.0) + 0.4)
 
 	if boss.Animations.Crit then
-		boss.Animations.Crit:Play(0.1)
+		playAnim(boss, boss.Animations.Crit, 0.1)
 	end
 
 	-- The same red danger telegraph as the boss heavy attack.
@@ -783,7 +801,7 @@ local function bossEStrike(boss, target, cfg)
 	stateManager.SetState(boss.Model, "CantAnything", true, (cfg.EWindup or 0.4) + 0.5)
 
 	if boss.Animations.EStrike then
-		boss.Animations.EStrike:Play(0.1)
+		playAnim(boss, boss.Animations.EStrike, 0.1)
 	end
 	local sw = boss.Model["Right Arm"]:FindFirstChild("SwordLunge")
 	if sw then
@@ -814,7 +832,7 @@ local function bossDash(boss, target, cfg)
 	stateManager.SetState(boss.Model, "Dodging", true, cfg.DashIframeTime or 0.35)
 
 	if boss.Animations.Dash then
-		boss.Animations.Dash:Play(0.1)
+		playAnim(boss, boss.Animations.Dash, 0.1)
 	end
 
 	local root = boss.Model.PrimaryPart
@@ -896,7 +914,7 @@ local function bossM1Chain(boss, target, cfg, hitCount)
 		if m1Anims and #m1Anims > 0 then
 			local track = m1Anims[((i - 1) % #m1Anims) + 1]
 			if track then
-				track:Play(0.1)
+				playAnim(boss, track, 0.1)
 			end
 		end
 		local sw = boss.Model["Right Arm"]:FindFirstChild("SwordLunge")
@@ -951,7 +969,7 @@ local function bossAirStrike(boss, target, cfg)
 		return
 	end
 	if boss.Animations.Air then
-		boss.Animations.Air:Play(0.05)
+		playAnim(boss, boss.Animations.Air, 0.05)
 	end
 	local sw = boss.Model["Right Arm"]:FindFirstChild("SwordLunge")
 	if sw then
@@ -996,7 +1014,7 @@ local function bossParry(boss, target, cfg, forced)
 
 	stateManager.SetState(boss.Model, "Parrying", true, window)
 	if boss.Animations.Parry then
-		boss.Animations.Parry:Play(0.05)
+		playAnim(boss, boss.Animations.Parry, 0.05)
 	end
 	playAt(boss.Model.PrimaryPart, ReplicatedStorage.assets.sounds:FindFirstChild("BlockStart"))
 	outlineFlash(boss, parryHighlightTemplate.OutlineColor, window, 0.1)
@@ -1028,7 +1046,7 @@ local function bossBlock(boss, target, cfg)
 	local track = boss.Animations.Block
 	if track then
 		track.Looped = true
-		track:Play(0.05)
+		playAnim(boss, track, 0.05)
 	end
 	local vfx = blockVFXTemplate:Clone()
 	vfx.Name = "blockVFXAttach"
@@ -1127,7 +1145,7 @@ local function punishWhiff(boss, target, cfg)
 	end
 	faceTarget(boss, target.PrimaryPart.Position)
 	if boss.Animations.Dash then
-		boss.Animations.Dash:Play(0.05)
+		playAnim(boss, boss.Animations.Dash, 0.05)
 	end
 	lungeForward(boss, cfg.PunishLungeSpeed or 55, 0.25)
 	task.wait(0.25)
@@ -1311,7 +1329,7 @@ local function bossGohadoken(boss, target, cfg)
 	faceTarget(boss, target.PrimaryPart.Position)
 	stateManager.SetState(boss.Model, "CantAnything", true, 0.85)
 	if boss.Animations.Gohadoken then
-		boss.Animations.Gohadoken:Play(0.1)
+		playAnim(boss, boss.Animations.Gohadoken, 0.1)
 	end
 	kitSound(boss, ReplicatedStorage.assets.sounds.magic.Fire)
 	local glow = kitGlow(boss, "Right Arm")
@@ -1322,7 +1340,7 @@ local function bossGohadoken(boss, target, cfg)
 		if shot > 1 then
 			stateManager.SetState(boss.Model, "CantAnything", true, 0.45)
 			if boss.Animations.Gohadoken then
-				boss.Animations.Gohadoken:Play(0.05, 1, 2)
+				playAnim(boss, boss.Animations.Gohadoken, 0.05, 1, 2)
 			end
 			task.wait(0.35)
 		end
@@ -1341,7 +1359,7 @@ local function bossAsuraGlide(boss, target, cfg)
 	stateManager.SetState(boss.Model, "CantAnything", true, 0.4)
 	kitSound(boss, ReplicatedStorage.assets.sounds.OniDash)
 	if boss.Animations.Dash then
-		boss.Animations.Dash:Play(0.05)
+		playAnim(boss, boss.Animations.Dash, 0.05)
 	end
 	local toward = (target.PrimaryPart.Position - root.Position) * Vector3.new(1, 0, 1)
 	local direction = if toward.Magnitude > 0.1 then toward.Unit else root.CFrame.LookVector
@@ -1388,7 +1406,7 @@ local function messatsuGrab(boss, victim, cfg)
 	stateManager.SetStun(victim, true, 2)
 	stateManager.SetState(victim, "CantAnything", true, 2)
 	if boss.Animations.MessatsuGrab then
-		boss.Animations.MessatsuGrab:Play(0.05)
+		playAnim(boss, boss.Animations.MessatsuGrab, 0.05)
 	end
 	animationHandler.LoadAnim(victim, "UltHitDefender", "rbxassetid://73915210544765", nil, false)
 	local glow = kitGlow(boss, "Left Arm")
@@ -1428,7 +1446,7 @@ local function bossMessatsu(boss, target, cfg)
 	faceTarget(boss, target.PrimaryPart.Position)
 	stateManager.SetState(boss.Model, "CantAnything", true, windup + 0.7)
 	if boss.Animations.MessatsuWindup then
-		boss.Animations.MessatsuWindup:Play(0.1)
+		playAnim(boss, boss.Animations.MessatsuWindup, 0.1)
 	end
 
 	local dangerFX = ReplicatedStorage.assets.FX.danger:Clone()
@@ -1453,7 +1471,7 @@ local function bossMessatsu(boss, target, cfg)
 	faceTarget(boss, target.PrimaryPart.Position)
 	kitSound(boss, ReplicatedStorage.assets.sounds.OniDash)
 	if boss.Animations.MessatsuDash then
-		boss.Animations.MessatsuDash:Play(0.05)
+		playAnim(boss, boss.Animations.MessatsuDash, 0.05)
 	end
 	lungeForward(boss, 45, 0.4)
 
@@ -1671,7 +1689,7 @@ local function fireHitbox(boss, damage, isHeavy)
 				stunAnim.AnimationId = stunAnimId
 				local track = boss.Model.Humanoid:LoadAnimation(stunAnim)
 				track.Priority = Enum.AnimationPriority.Action4
-				track:Play()
+				playAnim(boss, track)
 
 				boss.Model["Right Arm"].parry:Play()
 
@@ -1772,7 +1790,7 @@ local function handleBossAttack(boss, target, cfg)
 
 		local attackAnim = attackAnims[idx]
 		if attackAnim then
-			attackAnim:Play()
+			playAnim(boss, attackAnim)
 		end
 
 		local attackSound = boss.Model["Right Arm"]:FindFirstChild("SwordLunge")
@@ -2085,8 +2103,7 @@ function BossAI.Update(boss)
 				boss.Model.Humanoid:MoveTo(target.PrimaryPart.Position)
 			end
 			if not boss.Animations.Walk.IsPlaying then
-				boss.Animations.Idle:Stop()
-				boss.Animations.Walk:Play()
+				playAnim(boss, boss.Animations.Walk)
 			end
 		end
 		return
@@ -2094,11 +2111,8 @@ function BossAI.Update(boss)
 
 	if dist <= cfg.AttackRange then
 		boss.Model.Humanoid:MoveTo(root.Position)
-		if boss.Animations.Walk.IsPlaying then
-			boss.Animations.Walk:Stop()
-		end
 		if not boss.Animations.Idle.IsPlaying then
-			boss.Animations.Idle:Play()
+			playAnim(boss, boss.Animations.Idle)
 		end
 		if not boss.IsAttacking then
 			boss.IsAttacking = true
@@ -2125,8 +2139,7 @@ function BossAI.Update(boss)
 			hum.Jump = true
 		end
 		if not boss.Animations.Walk.IsPlaying then
-			boss.Animations.Idle:Stop()
-			boss.Animations.Walk:Play()
+			playAnim(boss, boss.Animations.Walk)
 		end
 	end
 end
@@ -2197,9 +2210,6 @@ function BossAI.Spawn(bossName, spawnCFrame)
 	end
 
 	local anims = loadAnimations(animator, cfg.Animations)
-	if anims.Idle then
-		anims.Idle:Play()
-	end
 
 	local killTag = Instance.new("StringValue")
 	killTag.Name = "KillTag"
@@ -2213,6 +2223,7 @@ function BossAI.Spawn(bossName, spawnCFrame)
 		Name = bossName,
 		Cfg = cfg,
 		Model = model,
+		Animator = animator,
 		Animations = anims,
 		SpawnCFrame = spawnCFrame,
 		State = "CHASE",
@@ -2236,6 +2247,22 @@ function BossAI.Spawn(bossName, spawnCFrame)
 		IsDashing = false,
 		NextAOETime = 0,
 	}
+
+	-- An animation that another system starts on the boss, such as a skill's hit reaction
+	-- or a guard break, stops the others too. The handler runs deferred, so a track that
+	-- playAnim started, or one already stopped by a newer one, is left alone.
+	animator.AnimationPlayed:Connect(function(track)
+		if track == boss.LastAnim or not track.IsPlaying then
+			return
+		end
+		boss.LastAnim = track
+		for _, other in ipairs(animator:GetPlayingAnimationTracks()) do
+			if other ~= track then
+				other:Stop(0.1)
+			end
+		end
+	end)
+	playAnim(boss, anims.Idle)
 
 	local lastGuard = 0
 	model:GetAttributeChangedSignal("GuardBar"):Connect(function()
