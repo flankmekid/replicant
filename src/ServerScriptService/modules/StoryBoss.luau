@@ -12,7 +12,7 @@
 -- inside that hour pays nothing.
 --
 -- Only one group fights a boss at a time. While it is up, nobody else can call it, and
--- it belongs to that group (BossClaims).
+-- it belongs to that group (BossClaims). When the whole group falls, it leaves at once.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -255,6 +255,10 @@ function StoryBoss.Register(config: Config)
 	-- The group in the current fight: the challenger and their party. Only they get
 	-- credit, keep the boss from leashing, and can fight it (BossClaims).
 	local fighters: { Player } = {}
+	-- Whether a fighter has died (or lost their character) in this fight, and the
+	-- connections that watch for it.
+	local someoneFell = false
+	local fallWatchers: { RBXScriptConnection } = {}
 	-- The players a teleporting altar sent to the arena, to bring back afterwards.
 	local sent = {}
 	local riseAllowedAt = 0
@@ -295,22 +299,76 @@ function StoryBoss.Register(config: Config)
 		return found
 	end
 
-	local function setMusic(players: { Player }, soundId: string?)
+	-- Only a fighter who is alive and near the arena hears the boss's music. Death, a
+	-- respawn elsewhere, a return to the menu, or walking away turns it off, and coming
+	-- back alive turns it on again. When the fight ends it goes off for everyone.
+	local function refreshMusic()
 		if not config.Music then
 			return
 		end
-		for _, player in ipairs(players) do
-			if player.Parent then
-				player:SetAttribute("BossMusic", soundId)
+		local hearing = if boss then fightersWithin(leashRadius) else {}
+		for _, player in ipairs(fighters) do
+			local current = player:GetAttribute("BossMusic")
+			if not player.Parent then
+				continue
+			elseif table.find(hearing, player) then
+				if current ~= config.Music then
+					player:SetAttribute("BossMusic", config.Music)
+				end
+			elseif current == config.Music then
+				-- Only this boss's own track: the player may be in another boss's fight now.
+				player:SetAttribute("BossMusic", nil)
 			end
 		end
 	end
 
+	local watchFalls
+
 	local function endFight()
-		setMusic(fighters, nil)
 		boss = nil
+		refreshMusic()
+		for _, connection in ipairs(fallWatchers) do
+			connection:Disconnect()
+		end
+		fallWatchers = {}
+		someoneFell = false
 		fighters = {}
 		riseAllowedAt = os.clock() + riseDelay
+	end
+
+	-- The group lost: everyone who fought has fallen or left. The boss goes at once, so
+	-- the next player can challenge it.
+	local function checkDefeat()
+		if not boss or boss.Dead or not someoneFell or #fightersWithin(leashRadius) > 0 then
+			return
+		end
+		local losers = table.clone(fighters)
+		BossAI.Despawn(boss)
+		endFight()
+		sent = {}
+		WorldEvents.Announce(
+			`{config.Name} Prevails`,
+			"The challenge is lost.",
+			config.Color,
+			losers,
+			config.BannerStyle
+		)
+	end
+
+	-- A death, or a character that goes away (a respawn or a return to the menu), counts
+	-- as a fall.
+	watchFalls = function(players: { Player })
+		local function fell()
+			someoneFell = true
+			task.defer(checkDefeat)
+		end
+		for _, player in ipairs(players) do
+			table.insert(fallWatchers, player.CharacterRemoving:Connect(fell))
+			local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+			if humanoid then
+				table.insert(fallWatchers, humanoid.Died:Connect(fell))
+			end
+		end
 	end
 
 	-- Pays a replayer the boss's spoils, once an hour.
@@ -419,7 +477,7 @@ function StoryBoss.Register(config: Config)
 		end
 		spawned.Respawn = nil
 		BossClaims.Claim(spawned.Model, challengers)
-		setMusic(challengers, config.Music)
+		watchFalls(challengers)
 		local model = spawned.Model
 		model:SetAttribute("LiturgyWorth", 0)
 		local humanoid = model:FindFirstChildOfClass("Humanoid")
@@ -432,6 +490,7 @@ function StoryBoss.Register(config: Config)
 
 		boss = spawned
 		lastSeenAt = os.clock()
+		refreshMusic()
 		spawned.OnPhase = function(phase)
 			WorldEvents.Announce(
 				phase.Title,
@@ -534,6 +593,16 @@ function StoryBoss.Register(config: Config)
 	RunService.Heartbeat:Connect(function()
 		if boss and not boss.Dead then
 			BossAI.Update(boss)
+		end
+	end)
+
+	task.spawn(function()
+		while true do
+			task.wait(0.25)
+			if boss then
+				refreshMusic()
+				checkDefeat()
+			end
 		end
 	end)
 
