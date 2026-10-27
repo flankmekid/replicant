@@ -4,6 +4,9 @@
 -- driven by the GuardBar attribute, which only the server writes. It is a BillboardGui
 -- in PlayerGui, so only this client sees it, adorned to the root part, so it follows
 -- the body under the over-the-shoulder lock-on camera.
+--
+-- Every boss (a model with the Boss attribute) gets the same bar beside it, so a player
+-- can see its guard fill and know when it will break.
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
@@ -67,16 +70,18 @@ fill.BorderSizePixel = 0
 fill.ZIndex = 4
 fill.Parent = bar
 
-local function render(value)
+-- Sizes and colors a bar's fill for a GuardBar value, and hides an empty bar.
+local function paint(track, trackFill, value)
 	local ratio = math.clamp(value / MAX, 0, 1)
-
-	-- Hide the bar when empty.
-	bar.Visible = ratio > 0.001
-
-	TweenService:Create(fill, TweenInfo.new(0.12, Enum.EasingStyle.Quad), {
+	track.Visible = ratio > 0.001
+	TweenService:Create(trackFill, TweenInfo.new(0.12, Enum.EasingStyle.Quad), {
 		Size = UDim2.new(1, 0, ratio, 0),
 	}):Play()
-	fill.BackgroundColor3 = lowColor:Lerp(highColor, ratio)
+	trackFill.BackgroundColor3 = lowColor:Lerp(highColor, ratio)
+end
+
+local function render(value)
+	paint(bar, fill, value)
 end
 
 -- Flashes the bar darker when the player presses block during break recovery. The
@@ -142,3 +147,69 @@ if plr.Character then
 	hook(plr.Character)
 end
 plr.CharacterAdded:Connect(hook)
+
+-- Boss guard bars. A boss bar is a copy of the player's, larger, with a dark outline in
+-- the break color while the boss is guard-broken.
+
+-- Studs from the camera past which a boss bar is hidden.
+local bossBarRange = 120
+local bossBarScale = 1.4
+
+local bossBars = {}
+
+local function watchBoss(model)
+	if bossBars[model] or not model:IsA("Model") or not model:GetAttribute("Boss") then
+		return
+	end
+	local root = model:WaitForChild("HumanoidRootPart", 10)
+	if not root or not model.Parent then
+		return
+	end
+
+	local bossBillboard = billboard:Clone()
+	bossBillboard.Name = "BossGuardBar"
+	bossBillboard.Size = UDim2.new(0, barWidth * bossBarScale, 0, barHeight * bossBarScale)
+	bossBillboard.StudsOffset = Vector3.new(-3.5, 1, 0)
+	bossBillboard.MaxDistance = bossBarRange
+	bossBillboard.Adornee = root
+	bossBillboard.Parent = playerGui
+	local bossTrack = bossBillboard.GuardBar
+	local bossFill = bossTrack.Fill
+	local bossStroke = bossTrack:FindFirstChildOfClass("UIStroke")
+
+	local function update()
+		paint(bossTrack, bossFill, model:GetAttribute("GuardBar") or 0)
+		local broken = model:GetAttribute("GuardBroken") == true
+		bossStroke.Color = if broken then highColor else Color3.fromRGB(50, 50, 50)
+		bossStroke.Transparency = if broken then 0 else 0.5
+	end
+	update()
+	local connections = {
+		model:GetAttributeChangedSignal("GuardBar"):Connect(update),
+		model:GetAttributeChangedSignal("GuardBroken"):Connect(update),
+	}
+	bossBars[model] = true
+
+	model.AncestryChanged:Connect(function()
+		if model:IsDescendantOf(workspace) then
+			return
+		end
+		for _, connection in ipairs(connections) do
+			connection:Disconnect()
+		end
+		bossBillboard:Destroy()
+		bossBars[model] = nil
+	end)
+end
+
+task.spawn(function()
+	local alive = workspace:WaitForChild("plrManager"):WaitForChild("alive")
+	for _, model in ipairs(alive:GetChildren()) do
+		task.spawn(watchBoss, model)
+	end
+	alive.ChildAdded:Connect(function(model)
+		-- The server sets the attribute right after it parents the model.
+		task.wait(0.2)
+		watchBoss(model)
+	end)
+end)

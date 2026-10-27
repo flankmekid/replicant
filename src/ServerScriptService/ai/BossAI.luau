@@ -2163,6 +2163,8 @@ function BossAI.Spawn(bossName, spawnCFrame)
 	killTag.Parent = hum
 
 	GuardBarService.Init(model)
+	-- Clients draw a guard bar beside every model with this attribute.
+	model:SetAttribute("Boss", true)
 
 	local boss = {
 		Name = bossName,
