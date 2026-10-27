@@ -45,6 +45,12 @@ local itemHandlers = {
 		end
 	end,
 
+	AsuraArmor = function(player)
+		if not DataManager.OwnsArmor(player, "Asura") then
+			DataManager.AddArmor(player, "Asura")
+		end
+	end,
+
 	Lantern = function(player)
 		-- Only one per player.
 		if DataManager.HasItem(player, "Lantern") then

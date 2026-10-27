@@ -126,6 +126,16 @@ StoryBoss.Register({
 	FallTitle = "The Watch Is Ended",
 	FallBody = "Bring his sigil to Karu.",
 	Dress = dressCastellan,
+	Replay = {
+		Altar = "CastellanAltar",
+		AltarPosition = castellanArena + Vector3.new(16, 0, 12),
+		Unlocked = function(player)
+			return StoryBoss.QuestDone(player, "FortDusk2")
+		end,
+		LockedHint = "Karu has not told you what keeps this gate.",
+		Liturgy = 800,
+		Shards = 6,
+	},
 })
 
 ---------------------------------------------------------------------------------------

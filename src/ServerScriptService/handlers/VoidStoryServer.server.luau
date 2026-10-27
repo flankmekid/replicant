@@ -223,4 +223,14 @@ StoryBoss.Register({
 		VoidVisuals.Highlight(model, "Voidtouched", 0.55)
 		crown(model)
 	end,
+	Replay = {
+		Altar = "HollowCrownAltar",
+		AltarPosition = arenaPoint + Vector3.new(18, 0, 14),
+		Unlocked = function(player)
+			return StoryBoss.QuestDone(player, "VoidStory4")
+		end,
+		LockedHint = "The seal does not know you yet.",
+		Liturgy = 1500,
+		Shards = 15,
+	},
 })

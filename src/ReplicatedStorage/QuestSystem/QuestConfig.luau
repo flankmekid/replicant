@@ -246,6 +246,26 @@ QuestConfig.Quests = {
 		Repeatable = false,
 	},
 
+	-- The Oni's trial. MaraTrialServer gives it once the player knows all three Shackles
+	-- skills, and his altar finishes it.
+
+	["MaraTrial"] = {
+		Title = "Trial of the Mara",
+		Description = "You know every lesson of the Shackles. The Oni will show you what they are for: call him at the altar beside his dojo, and make him yield.",
+		Type = "Side",
+		MaxProgress = 1,
+		LiturgyReward = 4000,
+		ShardReward = 30,
+		XPReward = 500,
+		TitleReward = "Asura",
+		RewardItems = { "AsuraArmor" },
+		TargetPartName = "MaraAltarMarker",
+		Steps = { [0] = "Make the Oni yield at the altar beside his dojo." },
+		StepEvents = { [0] = "MaraTrial" },
+		Repeatable = false,
+		NextQuest = nil,
+	},
+
 	-- Fort Dusk, part 2. Karu gives these after Knight1.
 
 	["FortDusk2"] = {

@@ -59,6 +59,8 @@ export type Config = {
 	BannerStyle: string?,
 	-- Called with the model after it spawns, for the boss's trappings.
 	Dress: ((Model) -> ())?,
+	-- True when the boss rises only at its altar, even for players at its quest step.
+	AltarOnly: boolean?,
 	-- A share of its health: at or below it the boss yields and leaves instead of dying.
 	YieldAt: number?,
 	Replay: Replay?,
@@ -402,7 +404,7 @@ function StoryBoss.Register(config: Config)
 					boss = nil
 					riseAllowedAt = os.clock() + riseDelay
 				end
-			elseif config.QuestId and os.clock() >= riseAllowedAt then
+			elseif config.QuestId and not config.AltarOnly and os.clock() >= riseAllowedAt then
 				local challengers = within(triggerRadius, atStep)
 				if #challengers > 0 then
 					rise(challengers)

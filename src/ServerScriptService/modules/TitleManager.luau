@@ -15,7 +15,8 @@ local AurasFolder =
 
 local TitleManager = {}
 
--- Each title has a Liturgy reward and the unlock text shown to the player.
+-- Each title has a Liturgy reward and the unlock text shown to the player. A title with
+-- Aura shows the effects in ReplicatedStorage.assets.auras.title.<title> while equipped.
 
 TitleManager.Titles = {
 
@@ -46,17 +47,24 @@ TitleManager.Titles = {
 
 	-- Story and exploration titles.
 	["the Voidwalker"] = { Liturgy = 0, Description = "Stop the Hierophant at the Azim." },
+	["Asura"] = {
+		Liturgy = 0,
+		Description = "Make the Oni yield in the Trial of the Mara.",
+		Aura = true,
+	},
 	["the Archivist"] = { Liturgy = 1000, Description = "Read every lore entry in the world." },
 
 	-- Developer titles, granted by UserId.
 	["Angel's Thanatos"] = {
 		Liturgy = 6700,
 		Description = "???",
+		Aura = true,
 		UserId = DevConfig.UserIds.thanatos,
 	},
 	["the Primal Maw"] = {
 		Liturgy = 6700,
 		Description = "???",
+		Aura = true,
 		UserId = DevConfig.UserIds.primalMaw,
 	},
 	["the Unforgiven"] = {
@@ -225,7 +233,8 @@ function TitleManager.UpdateAura(player, equippedTitleName)
 		end
 	end
 
-	if equippedTitleName ~= "Angel's Thanatos" and equippedTitleName ~= "the Primal Maw" then
+	local def = TitleManager.Titles[equippedTitleName]
+	if not (def and def.Aura) then
 		return
 	end
 

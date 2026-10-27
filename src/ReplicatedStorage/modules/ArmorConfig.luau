@@ -150,6 +150,17 @@ module.Armors = {
 		-- Not sold: it is the reward for the Void storyline (VoidStory4).
 		QuestReward = true,
 	},
+
+	["Asura"] = {
+		DisplayName = "Asura",
+		ShirtID = "rbxassetid://11159412485",
+		PantsID = "rbxassetid://11159414028",
+		HPBuff = 1.2,
+		DefBuff = 0.95,
+		DmgBuff = 1.3,
+		-- Not sold: it is the reward for the Oni's trial (MaraTrial).
+		QuestReward = true,
+	},
 }
 
 return module
