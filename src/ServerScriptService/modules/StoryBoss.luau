@@ -29,7 +29,8 @@ local stateManager = require(ReplicatedStorage.modules.stateHandler)
 local StoryBoss = {}
 
 export type Replay = {
-	-- Where the altar stands. The altar moves with workspace.WorldAnchors.Story.<Altar>.
+	-- Where the altar stands. The altar moves and turns with
+	-- workspace.WorldAnchors.Story.<Altar>: its rune and prompt face the anchor's front.
 	Altar: string,
 	AltarPosition: Vector3,
 	-- Whether a player may call the boss at the altar and share its spoils.
@@ -165,10 +166,16 @@ function StoryBoss.QuestDone(player: Player, questId: string): boolean
 	return questData ~= nil and table.find(questData.Completed, questId) ~= nil
 end
 
--- A plinth of dark stone with a glowing rune in the boss's color, and its prompt.
+-- A plinth of dark stone with a glowing rune in the boss's color on its front, and its
+-- prompt.
 local function buildAltar(config: Config, replay: Replay, onUse: (Player) -> ())
-	local ground =
-		StoryBoss.Ground(WorldAnchors.Position("Story", replay.Altar, replay.AltarPosition))
+	local anchor = WorldAnchors.CFrame("Story", replay.Altar, CFrame.new(replay.AltarPosition))
+	local ground = StoryBoss.Ground(anchor.Position)
+	local facing = anchor.LookVector * Vector3.new(1, 0, 1)
+	if facing.Magnitude < 0.01 then
+		facing = Vector3.new(0, 0, -1)
+	end
+	local base = CFrame.lookAt(ground, ground + facing.Unit)
 	local altar = Instance.new("Model")
 	altar.Name = replay.Altar
 
@@ -179,7 +186,7 @@ local function buildAltar(config: Config, replay: Replay, onUse: (Player) -> ())
 		part.TopSurface = Enum.SurfaceType.Smooth
 		part.BottomSurface = Enum.SurfaceType.Smooth
 		part.Size = size
-		part.CFrame = CFrame.new(ground) * offset
+		part.CFrame = base * offset
 		part.Color = color
 		part.Material = material
 		part.Parent = altar
@@ -337,7 +344,12 @@ function StoryBoss.Register(config: Config)
 						table.insert(home, player)
 					end
 				end
-				sendGroup(home, altar.PrimaryPart.Position, 7)
+				-- They land in front of the altar, facing it.
+				local front = altar.PrimaryPart.CFrame * CFrame.new(0, 0, -6)
+				for i, player in ipairs(home) do
+					local spot = front * CFrame.new((i - (#home + 1) / 2) * 3, 0, 0)
+					sendTo(player, StoryBoss.Ground(spot.Position), altar.PrimaryPart.Position)
+				end
 			end)
 		end
 

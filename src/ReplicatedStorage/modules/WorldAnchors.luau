@@ -8,7 +8,8 @@
 -- server hides them when the game runs (WorldAnchors.HideAll).
 --
 -- A Lore anchor's front face (its LookVector, marked by a gold arrow and a FRONT label
--- in Studio) is the side the reader stands on. Anchors tagged "position only" ignore
+-- in Studio) is the side the reader stands on, and a boss altar's front is the side its
+-- challenger stands on. Anchors tagged "position only" ignore
 -- their rotation.
 
 local Workspace = game:GetService("Workspace")
