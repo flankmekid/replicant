@@ -344,8 +344,23 @@ function StoryBoss.Register(config: Config)
 
 	local watchFalls
 
+	local function setAltarPromptsEnabled(enabled: boolean)
+		if not replay or not replay.Altar then
+			return
+		end
+		local altar = Workspace:FindFirstChild(replay.Altar)
+		if altar then
+			for _, desc in ipairs(altar:GetDescendants()) do
+				if desc:IsA("ProximityPrompt") then
+					desc.Enabled = enabled
+				end
+			end
+		end
+	end
+
 	local function endFight(killedModel: Model?)
 		boss = nil
+		setAltarPromptsEnabled(true)
 		refreshMusic()
 		for _, connection in ipairs(fallWatchers) do
 			connection:Disconnect()
@@ -470,8 +485,19 @@ function StoryBoss.Register(config: Config)
 		end
 		local winners = fightersWithin(creditRadius)
 		-- The challenger / party leader who initiated this fight.
-		local leader = fighters[1]
+		local leader = fighters[1] or winners[1]
 		local rewardGroup = if #winners > 0 then winners else table.clone(fighters)
+
+		print(
+			string.format(
+				"[StoryBoss] %s ended (yielded=%s). Leader: %s, Event: %s, Winners: %d",
+				config.Name,
+				tostring(yielded),
+				tostring(leader and leader.Name),
+				config.Event,
+				#winners
+			)
+		)
 
 		-- Everyone who unlocked the replay shares the spoils, except a player whose quest
 		-- step this fight finishes: the quest pays them. Decide before the signal.
@@ -490,7 +516,22 @@ function StoryBoss.Register(config: Config)
 			-- Only the leader/challenger earns quest completion credit; party members
 			-- cannot cheese a quest they do not qualify for or haven't started.
 			if leader and leader.Parent then
+				print(
+					string.format(
+						"[StoryBoss] Calling QuestManager.Signal for leader %s with event '%s'",
+						leader.Name,
+						config.Event
+					)
+				)
 				QuestManager.Signal(leader, config.Event)
+			else
+				warn(
+					string.format(
+						"[StoryBoss] LeaderOnlyCredit enabled for %s but leader is missing or invalid: %s",
+						config.Name,
+						tostring(leader)
+					)
+				)
 			end
 		else
 			for _, player in ipairs(rewardGroup) do
@@ -574,6 +615,13 @@ function StoryBoss.Register(config: Config)
 		BossClaims.Claim(spawned.Model, challengers)
 		watchFalls(challengers)
 		local model = spawned.Model
+		for _, desc in ipairs(model:GetDescendants()) do
+			if desc:IsA("ProximityPrompt") then
+				desc.Enabled = false
+				desc:Destroy()
+			end
+		end
+		setAltarPromptsEnabled(false)
 		model:SetAttribute("LiturgyWorth", 0)
 		local humanoid = model:FindFirstChildOfClass("Humanoid")
 		humanoid.DisplayName = config.Name

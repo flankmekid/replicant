@@ -216,6 +216,13 @@ function QuestManager.CompleteQuest(player, questId)
 
 	-- Clear the quest before any reward, so a second call in the same frame finds it
 	-- inactive and pays nothing.
+	print(
+		string.format(
+			"[QuestServer.CompleteQuest] Player %s completing quest '%s'",
+			player.Name,
+			questId
+		)
+	)
 	DataManager.ClearActiveQuest(player, questId, true)
 
 	if questDef.LiturgyReward and questDef.LiturgyReward > 0 then
@@ -241,7 +248,8 @@ function QuestManager.CompleteQuest(player, questId)
 	sendTracked(player)
 	QuestUpdateRemote:FireClient(player, "ListUpdate", buildActiveList(player))
 
-	local rewardItems = questDef.RewardItems or { questDef.RewardItem }
+	local rewardItems = questDef.RewardItems
+		or (if questDef.RewardItem then { questDef.RewardItem } else {})
 	if #rewardItems > 0 then
 		local irm = _G.ItemRewardManager
 		if irm then
@@ -299,6 +307,16 @@ function QuestManager.Signal(player, event)
 				table.insert(advanced, entry.Id)
 			end
 		end
+	end
+	if #advanced > 0 then
+		print(
+			string.format(
+				"[QuestServer.Signal] Player %s received event '%s' -> advancing quests: %s",
+				player.Name,
+				event,
+				table.concat(advanced, ", ")
+			)
+		)
 	end
 	-- Advance after the scan: a completed quest leaves the list being read.
 	for _, questId in ipairs(advanced) do
