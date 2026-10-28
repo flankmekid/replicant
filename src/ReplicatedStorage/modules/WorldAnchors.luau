@@ -28,6 +28,15 @@ function WorldAnchors.Get(group: string, name: string): BasePart?
 	if part and part:IsA("BasePart") then
 		return part
 	end
+	-- Fallback: check Workspace directly or recursively if the anchor was moved
+	local direct = Workspace:FindFirstChild(name, true)
+	if direct then
+		if direct:IsA("BasePart") then
+			return direct
+		elseif direct:IsA("Model") and direct.PrimaryPart then
+			return direct.PrimaryPart
+		end
+	end
 	return nil
 end
 

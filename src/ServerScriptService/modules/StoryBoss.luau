@@ -111,6 +111,13 @@ local landingRadius = 14
 local returnDelay = 6
 -- Seconds between two paid replays of one boss for one player.
 local spoilsCooldown = 3600
+-- Seconds of fall damage immunity granted during boss arena teleports.
+local bossTeleportImmunity = 10
+
+-- Lower the destroy height so deep arenas below the void never cause Roblox to kill players.
+pcall(function()
+	Workspace.FallenPartsDestroyHeight = math.min(Workspace.FallenPartsDestroyHeight, -50000)
+end)
 
 local function rootOf(player: Player): BasePart?
 	local character = player.Character
@@ -131,7 +138,7 @@ local function sendTo(player: Player, position: Vector3, facing: Vector3)
 	pcall(function()
 		player:RequestStreamAroundAsync(position, 5)
 	end)
-	FallTracker.Reset(character)
+	FallTracker.Reset(character, bossTeleportImmunity)
 	local root = character:FindFirstChild("HumanoidRootPart")
 	if root and root:IsA("BasePart") then
 		root.AssemblyLinearVelocity = Vector3.zero
@@ -141,6 +148,10 @@ local function sendTo(player: Player, position: Vector3, facing: Vector3)
 	character:PivotTo(
 		CFrame.lookAt(position + Vector3.new(0, 3, 0), flatFacing + Vector3.new(0, 3, 0))
 	)
+	if root and root:IsA("BasePart") then
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+	end
 end
 
 -- Spreads a group on a ring around a center and sends each one there.
@@ -162,7 +173,7 @@ local function markerFolder(): Folder
 	return folder :: Folder
 end
 
--- StoryBoss.Ground() - find the ground under a point, skipping invisible volumes
+-- StoryBoss.Ground() - find the ground under a point, skipping invisible volumes and kill zones
 -- @position: the point
 --
 -- Return: the ground point, or the point itself when there is none.
@@ -171,15 +182,20 @@ function StoryBoss.Ground(position: Vector3): Vector3
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.RespectCanCollide = true
 	local ignore = {}
-	for _, name in ipairs({ "Spawners", "Locations", "plrManager", "StoryMarkers" }) do
+	for _, name in ipairs({ "Spawners", "Locations", "plrManager", "StoryMarkers", "VOID", "Void" }) do
 		local folder = Workspace:FindFirstChild(name)
 		if folder then
 			table.insert(ignore, folder)
 		end
 	end
 	params.FilterDescendantsInstances = ignore
+	-- Search downwards starting close above the target so we don't raycast from above ceilings or void boundaries.
 	local result =
-		Workspace:Raycast(position + Vector3.new(0, 25, 0), Vector3.new(0, -90, 0), params)
+		Workspace:Raycast(position + Vector3.new(0, 10, 0), Vector3.new(0, -200, 0), params)
+	if not result then
+		result =
+			Workspace:Raycast(position + Vector3.new(0, 40, 0), Vector3.new(0, -500, 0), params)
+	end
 	return if result then result.Position else position
 end
 

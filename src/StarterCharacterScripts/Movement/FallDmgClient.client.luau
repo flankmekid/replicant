@@ -24,6 +24,50 @@ local fallEvent = ReplicatedStorage.remotes:WaitForChild("FallDmg")
 local lastCtrlPress = 0
 local isFalling = false
 local fallStartY = 0
+local lastPos = rootPart.Position
+
+local function isFallImmune(): boolean
+	if character:GetAttribute("NoFallDamage") == true then
+		return true
+	end
+	local immuneUntil = character:GetAttribute("FallImmuneUntil")
+		or player:GetAttribute("FallImmuneUntil")
+	if immuneUntil and os.clock() < immuneUntil then
+		return true
+	end
+	return false
+end
+
+character:GetAttributeChangedSignal("FallImmuneUntil"):Connect(function()
+	if isFallImmune() then
+		isFalling = false
+		fallStartY = rootPart.Position.Y
+	end
+end)
+
+player:GetAttributeChangedSignal("FallImmuneUntil"):Connect(function()
+	if isFallImmune() then
+		isFalling = false
+		fallStartY = rootPart.Position.Y
+	end
+end)
+
+RunService.Heartbeat:Connect(function()
+	local pos = rootPart.Position
+	if isFallImmune() then
+		isFalling = false
+		fallStartY = pos.Y
+		lastPos = pos
+		return
+	end
+
+	-- A sudden large position change in one frame is a teleport, not a fall.
+	if (pos - lastPos).Magnitude > 30 then
+		isFalling = false
+		fallStartY = pos.Y
+	end
+	lastPos = pos
+end)
 
 local rollAnimation = Instance.new("Animation")
 rollAnimation.AnimationId = animationId
@@ -45,13 +89,14 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
 end)
 
 humanoid.StateChanged:Connect(function(oldState, newState)
-	if newState == Enum.HumanoidStateType.Swimming then
+	if newState == Enum.HumanoidStateType.Swimming or isFallImmune() then
 		isFalling = false
 		return
 	end
 
 	if newState == Enum.HumanoidStateType.Freefall then
-		if humanoid:GetState() == Enum.HumanoidStateType.Swimming then
+		if humanoid:GetState() == Enum.HumanoidStateType.Swimming or isFallImmune() then
+			isFalling = false
 			return
 		end
 		isFalling = true
@@ -61,7 +106,8 @@ humanoid.StateChanged:Connect(function(oldState, newState)
 			isFalling = false
 
 			if
-				humanoid:GetState() == Enum.HumanoidStateType.Swimming
+				isFallImmune()
+				or humanoid:GetState() == Enum.HumanoidStateType.Swimming
 				or humanoid.FloorMaterial == Enum.Material.Water
 			then
 				return

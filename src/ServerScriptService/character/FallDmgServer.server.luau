@@ -30,6 +30,11 @@ local stateHandler = require(game.ReplicatedStorage.modules.stateHandler)
 local DownedManager = require(game.ServerScriptService.modules.DownedManager)
 local FallTracker = require(game.ServerScriptService.modules.FallTracker)
 
+-- Lower the destroy height so underground arenas below the void never cause Roblox to kill players.
+pcall(function()
+	workspace.FallenPartsDestroyHeight = math.min(workspace.FallenPartsDestroyHeight, -50000)
+end)
+
 local function calculateDamage(height)
 	if height < minFallDamageHeight then
 		return 0
@@ -56,6 +61,10 @@ end
 local function applyFall(character, fallDistance, isRolling)
 	local humanoid = character:FindFirstChild("Humanoid")
 	if not humanoid then
+		return
+	end
+
+	if FallTracker.IsImmune(character) then
 		return
 	end
 
@@ -110,8 +119,19 @@ end
 -- The last landing each client reported.
 local reports = {}
 
+FallTracker.onReset = function(player)
+	reports[player] = nil
+end
+
 fallEvent.OnServerEvent:Connect(function(player, clientDistance, isRolling)
 	if typeof(clientDistance) ~= "number" or clientDistance ~= clientDistance then
+		return
+	end
+	if FallTracker.IsImmune(player.Character) then
+		return
+	end
+	local pImmune = player:GetAttribute("FallImmuneUntil")
+	if pImmune and os.clock() < pImmune then
 		return
 	end
 	reports[player] = {
@@ -180,6 +200,11 @@ local function onLanded(player, character, serverDistance)
 		return
 	end
 
+	if FallTracker.IsImmune(character) then
+		reports[player] = nil
+		return
+	end
+
 	local root = character:FindFirstChild("HumanoidRootPart")
 	if root and checkWater(character, root) then
 		reports[player] = nil
@@ -227,19 +252,23 @@ RunService.Heartbeat:Connect(function()
 		local teleported = (pos - t.lastPos).Magnitude > teleportStep
 		t.lastPos = pos
 		local grounded, inWater = probeGround(character, root)
+		local isImmune = FallTracker.IsImmune(character)
 
 		-- No fall counts in the menu, in a ragdoll, across a teleport, just after a
-		-- script moved the character, while in water, or under the map.
+		-- script moved the character, while immune, while in water, or under the map.
 		if
 			teleported
-			or (t.resetUntil and os.clock() < t.resetUntil)
+			or isImmune
 			or not player:GetAttribute("HasPressedPlay")
 			or stateHandler.GetState(character, "Ragdolled")
 			or inWater
 			or y < -250
 		then
 			t.startY = y
-			t.airborne = not grounded and not inWater
+			t.airborne = false
+			if isImmune then
+				reports[player] = nil
+			end
 		elseif not grounded then
 			if not t.airborne then
 				t.airborne = true

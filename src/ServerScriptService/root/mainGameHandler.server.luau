@@ -47,6 +47,7 @@ local equipmentFolder = ServerStorage:WaitForChild("Equipment")
 pcall(function()
 	require(ServerScriptService.modules.PrimalOfferingAsset).GetOrCreate()
 	require(ServerScriptService.modules.TrinketAsset).EnsureAllTools()
+	workspace.FallenPartsDestroyHeight = math.min(workspace.FallenPartsDestroyHeight, -50000)
 end)
 local menuSpawnName = "MenuSpawn"
 local raceSpawnsFolderName = "raceSpawns"
