@@ -101,7 +101,7 @@ local leashRadius = 280
 local leashTime = 45
 local creditRadius = 240
 -- Seconds before it can rise again after it falls or gives up.
-local riseDelay = 20
+local riseDelay = 8
 -- How close to the altar a player must stand to call the boss, for the server check.
 local altarRange = 18
 -- For a teleporting altar: how close to it a party member must stand to be sent along, how far
@@ -469,15 +469,14 @@ function StoryBoss.Register(config: Config)
 			return
 		end
 		local winners = fightersWithin(creditRadius)
-		endFight(current.Model)
-
 		-- The challenger / party leader who initiated this fight.
 		local leader = fighters[1]
+		local rewardGroup = if #winners > 0 then winners else table.clone(fighters)
 
 		-- Everyone who unlocked the replay shares the spoils, except a player whose quest
 		-- step this fight finishes: the quest pays them. Decide before the signal.
 		local replayers = {}
-		for _, player in ipairs(winners) do
+		for _, player in ipairs(rewardGroup) do
 			local isReplayer = replayer(player)
 			local allowedSpoils = not config.LeaderOnlyCredit
 				or player == leader
@@ -489,21 +488,22 @@ function StoryBoss.Register(config: Config)
 
 		if config.LeaderOnlyCredit then
 			-- Only the leader/challenger earns quest completion credit; party members
-			-- cannot cheese a quest they don't have the race for or haven't started.
-			if leader and leader.Parent and (table.find(winners, leader) or #winners > 0) then
+			-- cannot cheese a quest they do not qualify for or haven't started.
+			if leader and leader.Parent then
 				QuestManager.Signal(leader, config.Event)
 			end
 		else
-			for _, player in ipairs(winners) do
+			for _, player in ipairs(rewardGroup) do
 				QuestManager.Signal(player, config.Event)
 			end
 		end
 
+		local notifyGroup = if #winners > 0 then winners else table.clone(fighters)
 		WorldEvents.Announce(
 			config.FallTitle,
 			nil,
 			config.Color,
-			winners,
+			notifyGroup,
 			config.BannerStyle,
 			true,
 			defeatSoundId,
@@ -512,6 +512,8 @@ function StoryBoss.Register(config: Config)
 		for _, player in ipairs(replayers) do
 			paySpoils(player)
 		end
+
+		endFight(current.Model)
 
 		if #sent > 0 and replay then
 			local group = sent
