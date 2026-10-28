@@ -5,7 +5,6 @@
 -- give it to players, stack it, and save it.
 
 local ServerStorage = game:GetService("ServerStorage")
-local TweenService = game:GetService("TweenService")
 
 local PrimalOfferingAsset = {}
 
@@ -15,76 +14,6 @@ local BONE_IVORY = Color3.fromRGB(230, 222, 205)
 local AGED_BONE = Color3.fromRGB(205, 195, 180)
 local SHARP_FANG = Color3.fromRGB(250, 245, 235)
 local OBSIDIAN_STONE = Color3.fromRGB(28, 24, 34)
-
--- Creates the interactive client script placed inside the Tool.
-local function createClientScript(): LocalScript
-	local script = Instance.new("LocalScript")
-	script.Name = "OfferingInteraction"
-	script.Source = [=[
-local Tool = script.Parent
-local Handle = Tool:WaitForChild("Handle")
-local SoundService = game:GetService("SoundService")
-local TweenService = game:GetService("TweenService")
-local Players = game:GetService("Players")
-local Workspace = game:GetService("Workspace")
-
-local player = Players.LocalPlayer
-local humSound = Handle:FindFirstChild("AbyssalHum")
-local marrowPart = Tool:FindFirstChild("PrimordialMarrow")
-local marrowLight = marrowPart and marrowPart:FindFirstChild("MarrowGlow")
-
-local debounce = false
-
-Tool.Equipped:Connect(function()
-	if humSound and not humSound.IsPlaying then
-		humSound:Play()
-	end
-end)
-
-Tool.Unequipped:Connect(function()
-	if humSound and humSound.IsPlaying then
-		humSound:Stop()
-	end
-end)
-
-Tool.Activated:Connect(function()
-	if debounce then
-		return
-	end
-	debounce = true
-
-	if marrowLight then
-		local origBrightness = marrowLight.Brightness
-		local origRange = marrowLight.Range
-		local tweenUp = TweenService:Create(marrowLight, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-			Brightness = origBrightness * 2.2,
-			Range = origRange * 1.5,
-		})
-		local tweenDown = TweenService:Create(marrowLight, TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-			Brightness = origBrightness,
-			Range = origRange,
-		})
-		tweenUp:Play()
-		tweenUp.Completed:Connect(function()
-			tweenDown:Play()
-		end)
-	end
-
-	-- Check proximity to the Altar of the Primal Maw
-	local altar = Workspace:FindFirstChild("PrimalMawAltar")
-	local char = player.Character
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	local dist = if (root and altar and altar.PrimaryPart) then (root.Position - altar.PrimaryPart.Position).Magnitude else math.huge
-
-	local WorldEventsRemote = game:GetService("ReplicatedStorage"):WaitForChild("remotes"):FindFirstChild("WorldEvents")
-	-- Subtle click feedback
-	task.delay(1.5, function()
-		debounce = false
-	end)
-end)
-]=]
-	return script
-end
 
 -- Constructs the physical Tool instance and its 3D aesthetic model.
 function PrimalOfferingAsset.CreateOfferingTool(): Tool
@@ -317,10 +246,6 @@ function PrimalOfferingAsset.CreateOfferingTool(): Tool
 	sound.RollOffMaxDistance = 18
 	sound.RollOffMinDistance = 2
 	sound.Parent = handle
-
-	-- Interaction script
-	local clientScript = createClientScript()
-	clientScript.Parent = tool
 
 	return tool
 end
