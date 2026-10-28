@@ -558,7 +558,10 @@ RunService.Heartbeat:Connect(function()
 			continue
 		end
 
-		if not entry.available then
+		if
+			not entry.available
+			or (entry.part.Parent and entry.part.Parent:GetAttribute("HiddenForBoss"))
+		then
 			setShown(key, false)
 			continue
 		end
@@ -588,6 +591,10 @@ local iconQuestIds = {
 	"VoidStory2",
 	"VoidStory3",
 	"VoidStory4",
+	"Lineage_Aegir",
+	"Lineage_Ancestor",
+	"Lineage_Maw",
+	"Lineage_Seer",
 }
 
 local function getQuestState(questId)
@@ -765,6 +772,75 @@ local npcDefs = {
 		end,
 		isAvailable = function()
 			return trainerHasSomething("Guandao", "Guandao")
+		end,
+	},
+	{
+		key = "aelana",
+		hrpPath = function()
+			local folder = Workspace:FindFirstChild("bossNPCs")
+			local m = folder
+				and folder:FindFirstChild("aegir")
+				and folder.aegir:FindFirstChild("aegirBoss")
+			return m and m:FindFirstChild("HumanoidRootPart")
+		end,
+		isAvailable = function()
+			local s = getQuestState("Lineage_Aegir")
+			return s.race == "Aegir"
+				and s.hasLevel25 == true
+				and not s.completed
+				and (not s.active or s.progress == 1)
+		end,
+	},
+	{
+		key = "arcLineage",
+		hrpPath = function()
+			local folder = Workspace:FindFirstChild("bossNPCs")
+			local m = folder
+				and folder:FindFirstChild("ancestor")
+				and folder.ancestor:FindFirstChild("arcBossFight")
+			return m and m:FindFirstChild("HumanoidRootPart")
+		end,
+		isAvailable = function()
+			local folder = Workspace:FindFirstChild("bossNPCs")
+			local m = folder
+				and folder:FindFirstChild("ancestor")
+				and folder.ancestor:FindFirstChild("arcBossFight")
+			if m and m:GetAttribute("HiddenForBoss") then
+				return false
+			end
+			local s = getQuestState("Lineage_Ancestor")
+			return s.race == "Ancestor" and s.hasLevel25 == true and not s.completed
+		end,
+	},
+	{
+		key = "mawLineage",
+		hrpPath = function()
+			local folder = Workspace:FindFirstChild("bossNPCs")
+			local m = folder
+				and folder:FindFirstChild("maw")
+				and folder.maw:FindFirstChild("mawQuestGiver")
+			return m and m:FindFirstChild("HumanoidRootPart")
+		end,
+		isAvailable = function()
+			local s = getQuestState("Lineage_Maw")
+			return s.race == "Maw" and s.hasLevel25 == true and not s.active and not s.completed
+		end,
+	},
+	{
+		key = "seerLineage",
+		hrpPath = function()
+			local folder = Workspace:FindFirstChild("bossNPCs")
+			local m = folder
+				and folder:FindFirstChild("seer")
+				and folder.seer:FindFirstChild("seerBoss")
+			return m and m:FindFirstChild("HumanoidRootPart")
+		end,
+		isAvailable = function()
+			local s = getQuestState("Lineage_Seer")
+			return s.race == "Seer"
+				and s.hasLevel25 == true
+				and not s.completed
+				and (not s.active or s.progress == 1)
 		end,
 	},
 }

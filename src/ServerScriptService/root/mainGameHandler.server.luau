@@ -4,9 +4,12 @@
 -- death, and the shop remotes. All shop prices are set here, never by the client.
 
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
+
+local hotbarDebounce = {}
 
 local DataManager = require(ServerScriptService.modules:WaitForChild("dataManager"))
 local InventoryManager = require(ServerScriptService.modules:WaitForChild("inventoryManager"))
@@ -469,6 +472,7 @@ local function HandleCharacterLoad(player, character)
 	end
 
 	humanoid.Died:Connect(function()
+		humanoid:ChangeState(Enum.HumanoidStateType.Dead)
 		RagdollManager.Ragdoll(character, 10)
 		if not rootPart.Anchored then
 			rootPart:SetNetworkOwner(player)
@@ -485,6 +489,17 @@ local function HandleCharacterLoad(player, character)
 			-- death ends combat and stops the combat music.
 			TagManager.UntagIfAttackerDied(player)
 			TagManager.ClearPlayerTag(player)
+
+			-- Ensure the player respawns even if Roblox's native loader stalls on custom hierarchies
+			local respawnTime = Players.RespawnTime
+			if not respawnTime or respawnTime <= 0 then
+				respawnTime = 5
+			end
+			task.delay(respawnTime + 0.5, function()
+				if player and player.Parent and player.Character == character then
+					player:LoadCharacter()
+				end
+			end)
 		end
 	end)
 end
@@ -667,6 +682,7 @@ Players.PlayerAdded:Connect(function(player)
 end)
 
 Players.PlayerRemoving:Connect(function(player)
+	hotbarDebounce[player] = nil
 	DataManager.PlayerRemoving(player)
 end)
 
@@ -1153,6 +1169,12 @@ useHotbarEvent.OnServerEvent:Connect(function(player, slotNumber)
 		return
 	end
 
+	local now = os.clock()
+	if hotbarDebounce[player] and now - hotbarDebounce[player] < 0.25 then
+		return
+	end
+	hotbarDebounce[player] = now
+
 	local playerInv = InventoryManager.GetInventory(player)
 	if not playerInv then
 		return
@@ -1181,6 +1203,9 @@ useHotbarEvent.OnServerEvent:Connect(function(player, slotNumber)
 	else
 		humanoid:UnequipTools()
 		task.wait(0.05)
+		if player.Character ~= char then
+			return
+		end
 
 		local toolToEquip = player.Backpack:FindFirstChild(itemData.Name)
 		if toolToEquip then
@@ -1197,6 +1222,33 @@ onDeathEvent.OnServerEvent:Connect(function(player, char)
 	local hum = char:FindFirstChild("Humanoid")
 	if hum and hum.Health > 0 then
 		hum.Health = 0
+		hum:ChangeState(Enum.HumanoidStateType.Dead)
+	end
+end)
+
+-- Watchdog: any player below the map / in the void is killed cleanly and forced to respawn
+local voidDeathHeight = -150
+RunService.Heartbeat:Connect(function()
+	for _, player in ipairs(Players:GetPlayers()) do
+		local char = player.Character
+		if not char then
+			continue
+		end
+		local hum = char:FindFirstChild("Humanoid")
+		if not hum then
+			continue
+		end
+		local root = char:FindFirstChild("HumanoidRootPart")
+		local currentY = root and root.Position.Y or char:GetPivot().Position.Y
+		if currentY < voidDeathHeight and player:GetAttribute("HasPressedPlay") then
+			if StateHandler.GetState(char, "Downed") then
+				StateHandler.RemoveStates(char, "Downed")
+			end
+			if hum.Health > 0 then
+				hum.Health = 0
+			end
+			hum:ChangeState(Enum.HumanoidStateType.Dead)
+		end
 	end
 end)
 

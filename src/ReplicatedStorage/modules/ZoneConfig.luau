@@ -10,57 +10,57 @@ local ZoneConfig = {}
 ZoneConfig.zones = {
 	tutorial = {
 		title = "Eclipsaris Isle",
-		body = "A long lost sanctuary filled with the hopes and dreams of forgotten people.",
+		body = "A quiet island floating above the clouds. Warm wind, white stone, and nobody trying to kill you yet.",
 		climate = "desert",
 	},
 	start = {
 		title = "The Proving Grounds",
-		body = "A place where disputes were settled, now forgotten to the hands of time.",
+		body = "An old stone arena full of cracked pillars. People used to duel here; now it's just bandits and dust.",
 		climate = "desert",
 	},
 	chasm = {
 		title = "The Chasm",
-		body = "Old trade routes merged together into a treacherous passage above the Abyss.",
+		body = "A huge drop between the cliffs with old broken bridges hanging over the dark. Watch your footing.",
 		climate = "desert",
 	},
 	fort = {
 		title = "Fort Dusk",
-		body = "A training grounds for members of The Order, now populated by the lifeless husks of once proud knights.",
+		body = "A gray stone fortress in the valley. The garrison never got the order to retreat, so they're still marching the walls as husks.",
 		climate = "desert",
 	},
 	samuraivillage = {
 		title = "Ashenmere",
-		body = "A settlement past the Ashen Span, built in the Void's shadow. The red fog that clings to the air has no explanation the locals are willing to give.",
+		body = "A damp town past the bridge. The fog is red, the lake water tastes like rust, and the locals keep their doors shut.",
 		climate = "desert",
 	},
 	forest = {
 		title = "The Verdant Wound",
-		body = "An unshakeable feeling of loneliness overwhelms you as trees line the scenery.",
+		body = "Dense green woods full of overgrown roots and tall pines. Golems patrol the paths, and the silence feels heavy.",
 		climate = "forest",
 	},
 	temple = {
 		title = "Zhendao Temple",
-		body = "A place of worship for the monks amongst the ranks of the Kensei, before the Imperial Ruler exiled them for 'treason', forcing the monks to retreat amongst the mountaintops.",
+		body = "A mountain temple where the Kensei monks were exiled. Snowy steps, cold wind, and empty courtyards.",
 		climate = "desert",
 	},
 	littlevillage = {
 		title = "Vaels' Rest",
-		body = "What remains of a refuge that outlasted the war that created it. The people here are still waiting for something, though most have forgotten what.",
+		body = "A small cluster of stone huts by the road. Most of the people here are refugees who never found anywhere else to go.",
 		climate = "desert",
 	},
 	bridge1 = {
 		title = "The Ashen Span",
-		body = "A bridge of silverstone spanning the Chasm, connecting the Proving Grounds to Ashenmere. One of two crossings that still stand.",
+		body = "A long stone bridge connecting the Proving Grounds to Ashenmere. Cold wind and a very long fall.",
 		climate = "desert",
 	},
 	void1 = {
 		title = "The Void",
-		body = "The most destructive force in the world, slowly waiting, biding its time.",
+		body = "A pitch-black pit where nothing grows. It swallowed the old world, and it's still down there.",
 		climate = "desert",
 	},
 	redmore = {
 		title = "Redmore",
-		body = "One of the last 'safe' places left, the dangers that lurk outside aren't to be underestimated.",
+		body = "A walled village on the edge of the woods. Safe enough behind the gates, as long as you're inside before sundown.",
 		climate = "forest",
 	},
 }

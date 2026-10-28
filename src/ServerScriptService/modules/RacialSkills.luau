@@ -2130,39 +2130,6 @@ end
 local mawCrippleChance = 0.45
 local mawCrippleDuration = 8.0
 
--- Resolves a custom KeyframeSequence from ReplicatedStorage.assets.animations or
--- Workspace.TemplateR6.AnimSaves via KeyframeSequenceProvider (for Studio playtests before
--- publishing), falling back to fallbackAssetId.
-local registeredKSIds: { [string]: string } = {}
-
-local function playRacialAnim(
-	character: Model,
-	animName: string,
-	ksName: string,
-	fallbackAssetId: string
-)
-	local animId = registeredKSIds[ksName]
-	if not animId then
-		local animFolder = Assets:FindFirstChild("animations")
-		local ks = animFolder and animFolder:FindFirstChild(ksName)
-		if not ks then
-			local tmpl = workspace:FindFirstChild("TemplateR6")
-			local saves = tmpl and tmpl:FindFirstChild("AnimSaves")
-			ks = saves and saves:FindFirstChild(ksName)
-		end
-		if ks and ks:IsA("KeyframeSequence") then
-			local ok, hashId = pcall(function()
-				return game:GetService("KeyframeSequenceProvider"):RegisterKeyframeSequence(ks)
-			end)
-			if ok and type(hashId) == "string" and hashId ~= "" then
-				animId = hashId
-				registeredKSIds[ksName] = hashId
-			end
-		end
-	end
-	AnimationHandler.LoadAnim(character, animName, animId or fallbackAssetId, nil, false)
-end
-
 function RacialSkills._tryMawCripple(attackerChar: Model, targetChar: Model)
 	if not attackerChar or not targetChar then
 		return
@@ -2667,7 +2634,7 @@ function RacialSkills.AbyssalDownslam(player: Player, character: Model)
 	end
 
 	local animStartClock = os.clock()
-	StateHandler.SetState(character, "CantAnything", true, 0.58)
+	StateHandler.SetState(character, "CantAnything", true, 0.70)
 
 	playSound(character, ReplicatedStorage.assets.sounds.DANGER)
 	local dangerShield = ReplicatedStorage.assets.FX.danger:Clone()
@@ -2685,13 +2652,13 @@ function RacialSkills.AbyssalDownslam(player: Player, character: Model)
 		:Play()
 	Debris:AddItem(dangerShield, 0.5)
 
-	playRacialAnim(character, "MawLeap", "mawAbyssalDownslam", "rbxassetid://110763167362898")
+	AnimationHandler.LoadAnim(character, "MawLeap", "rbxassetid://132056011633990", nil, false)
 	playSound(character, SoundFolder:FindFirstChild("Dash"))
 
-	-- Frame 0 -> Frame 22 (0.367s): low feral crouch on all fours until bite@0.367.
-	task.wait(22 / 60)
+	-- Frame 0 -> Frame 30 (0.500s): low feral crouch on all fours until bite@0.500.
+	task.wait(30 / 60)
 	if not character.Parent or StateHandler.IsInterrupted(character) then
-		AnimationHandler.StopAnim(character, "MawLeap")
+		AnimationHandler.StopAnim(character, "MawLeap", "rbxassetid://132056011633990")
 		return
 	end
 
@@ -2746,19 +2713,19 @@ function RacialSkills.AbyssalDownslam(player: Player, character: Model)
 	end
 
 	if not grabbedTarget or not grabbedTarget.Parent then
-		AnimationHandler.StopAnim(character, "MawLeap")
+		AnimationHandler.StopAnim(character, "MawLeap", "rbxassetid://132056011633990")
 		return
 	end
 
 	local tHRP = grabbedTarget:FindFirstChild("HumanoidRootPart") :: BasePart
 	local tHum = grabbedTarget:FindFirstChild("Humanoid") :: Humanoid
 	if not tHRP or not tHum or tHum.Health <= 0 then
-		AnimationHandler.StopAnim(character, "MawLeap")
+		AnimationHandler.StopAnim(character, "MawLeap", "rbxassetid://132056011633990")
 		return
 	end
 
-	-- Guard-break on grab, weld target in jaws/claws, hoist at apex (Frame 35), then slam at Frame 50.
-	local remainingAnimTime = math.max(0.5, (87 / 60) - (os.clock() - animStartClock))
+	-- Guard-break on grab, weld target in jaws/claws, hoist at apex (Frame 57), then slam at Frame 64.
+	local remainingAnimTime = math.max(0.5, (101 / 60) - (os.clock() - animStartClock))
 	StateHandler.RemoveStates(grabbedTarget, "Blocking")
 	StateHandler.SetState(character, "CantAnything", true, remainingAnimTime)
 	StateHandler.SetState(grabbedTarget, "CantAnything", true, remainingAnimTime)
@@ -2773,25 +2740,25 @@ function RacialSkills.AbyssalDownslam(player: Player, character: Model)
 	weld.Part1 = tHRP
 	weld.Parent = hrp
 
-	-- Wait until Frame 46 (0.767s) while hoisting victim at the apex of the pounce.
-	local waitToSlamStart = (46 / 60) - (os.clock() - animStartClock)
+	-- Wait until Frame 60 (1.000s) while hoisting victim at the apex of the pounce.
+	local waitToSlamStart = (60 / 60) - (os.clock() - animStartClock)
 	if waitToSlamStart > 0 then
 		task.wait(waitToSlamStart)
 	end
 
-	-- Frame 46 -> Frame 50 (0.833s Hit): heavy two-handed slam into the dirt.
+	-- Frame 60 -> Frame 64 (1.067s Hit): heavy two-handed slam into the dirt.
 	local slamBV = Instance.new("BodyVelocity")
 	slamBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
 	slamBV.Velocity = Vector3.new(0, -140, 0)
 	slamBV.Parent = hrp
 	Debris:AddItem(slamBV, 0.12)
 
-	local waitToFrame50 = (50 / 60) - (os.clock() - animStartClock)
-	if waitToFrame50 > 0 then
-		task.wait(waitToFrame50)
+	local waitToFrame64 = (64 / 60) - (os.clock() - animStartClock)
+	if waitToFrame64 > 0 then
+		task.wait(waitToFrame64)
 	end
 
-	-- Frame 50 (0.833s, Hit): Damage scales with target's current HP (base 18 + 22% of current HP, capped at +45).
+	-- Frame 64 (1.067s, Hit): Damage scales with target's current HP (base 18 + 22% of current HP, capped at +45).
 	if tHum.Health > 0 then
 		local currentHPBonus = math.clamp(tHum.Health * 0.22, 0, 45)
 		dmgCalculator.CalculateDamage(
@@ -2805,12 +2772,12 @@ function RacialSkills.AbyssalDownslam(player: Player, character: Model)
 		RacialSkills._tryMawCripple(character, grabbedTarget)
 	end
 
-	local waitToFrame51 = (51 / 60) - (os.clock() - animStartClock)
-	if waitToFrame51 > 0 then
-		task.wait(waitToFrame51)
+	local waitToFrame65 = (65 / 60) - (os.clock() - animStartClock)
+	if waitToFrame65 > 0 then
+		task.wait(waitToFrame65)
 	end
 
-	-- Frame 51 (0.850s, groundSlam): release weld, play impact SFX/VFX, and ragdoll.
+	-- Frame 65 (1.083s, groundSlam): release weld, play impact SFX/VFX, and ragdoll.
 	if slamBV and slamBV.Parent then
 		slamBV:Destroy()
 	end

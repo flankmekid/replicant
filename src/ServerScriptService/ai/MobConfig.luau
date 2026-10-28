@@ -33,8 +33,8 @@ MobConfig.Mobs = {
 		WanderRadius = 40,
 		AttackSequence = "LIST",
 		LiturgyWorth = 60,
-		ItemDrop = nil,
-		ItemDropChance = 0,
+		ItemDrop = "PrimalOffering",
+		ItemDropChance = 0.6,
 		IchorChance = 0.15,
 		IchorAmount = { 1, 1 },
 		QuestId = "Knight1",
@@ -81,8 +81,8 @@ MobConfig.Mobs = {
 		WanderRadius = 50,
 		AttackSequence = "RANDOM",
 		LiturgyWorth = 100,
-		ItemDrop = nil,
-		ItemDropChance = 0,
+		ItemDrop = "PrimalOffering",
+		ItemDropChance = 0.65,
 		IchorChance = 0.25,
 		IchorAmount = { 1, 2 },
 		QuestId = nil,
@@ -126,8 +126,8 @@ MobConfig.Mobs = {
 		WanderRadius = 0,
 		AttackSequence = "RANDOM",
 		LiturgyWorth = 300,
-		ItemDrop = nil,
-		ItemDropChance = 0,
+		ItemDrop = "PrimalOffering",
+		ItemDropChance = 1,
 		IchorChance = 1,
 		IchorAmount = { 4, 6 },
 		QuestId = "Knight1",
@@ -250,8 +250,8 @@ MobConfig.Mobs = {
 		WanderRadius = 40,
 		AttackSequence = "RANDOM",
 		LiturgyWorth = 70,
-		ItemDrop = nil,
-		ItemDropChance = 0,
+		ItemDrop = "PrimalOffering",
+		ItemDropChance = 0.6,
 		IchorChance = 0.15,
 		IchorAmount = { 1, 1 },
 		QuestId = "Samurai3",
@@ -299,8 +299,8 @@ MobConfig.Mobs = {
 		WanderRadius = 30,
 		AttackSequence = "RANDOM",
 		LiturgyWorth = 45,
-		ItemDrop = nil,
-		ItemDropChance = 0,
+		ItemDrop = "PrimalOffering",
+		ItemDropChance = 0.55,
 		IchorChance = 0.1,
 		IchorAmount = { 1, 1 },
 		QuestId = nil,
@@ -345,8 +345,8 @@ MobConfig.Mobs = {
 		WanderRadius = 30,
 		AttackSequence = "RANDOM",
 		LiturgyWorth = 45,
-		ItemDrop = nil,
-		ItemDropChance = 0,
+		ItemDrop = "PrimalOffering",
+		ItemDropChance = 0.55,
 		IchorChance = 0.1,
 		IchorAmount = { 1, 1 },
 		QuestId = nil,
@@ -391,8 +391,8 @@ MobConfig.Mobs = {
 		WanderRadius = 80,
 		AttackSequence = "RANDOM",
 		LiturgyWorth = 55,
-		ItemDrop = nil,
-		ItemDropChance = 0,
+		ItemDrop = "PrimalOffering",
+		ItemDropChance = 0.6,
 		IchorChance = 0.1,
 		IchorAmount = { 1, 1 },
 		QuestId = nil,
@@ -436,8 +436,8 @@ MobConfig.Mobs = {
 		WanderRadius = 120,
 		AttackSequence = "RANDOM",
 		LiturgyWorth = 180,
-		ItemDrop = nil,
-		ItemDropChance = 0,
+		ItemDrop = "PrimalOffering",
+		ItemDropChance = 0.85,
 		IchorChance = 0.5,
 		IchorAmount = { 2, 3 },
 		QuestId = nil,
@@ -587,6 +587,307 @@ do
 		},
 	}
 	MobConfig.Mobs.OniTrial = oni
+end
+
+-- Aelana, the Winged Aegir (Lineage_Aegir). She wields the Greatsword with Whirlwind,
+-- Draco Kick, Skybreaker Downslam, and white sky-magic, manifesting her wings whenever
+-- she channels a skill or magical attack.
+do
+	local aelana = table.clone(MobConfig.Mobs.MasterKnight)
+	aelana.Health = 1350
+	aelana.WalkSpeed = 30
+	aelana.AttackRange = 9
+	aelana.M1Damage = 17
+	aelana.M1Windup = 0.52
+	aelana.M1HitGap = 0.35
+	aelana.CritDamage = 28
+	aelana.CritWindup = 0.85
+	aelana.EDamage = 22
+	aelana.ERange = 28
+	aelana.Aggression = 5
+	aelana.LiturgyWorth = 0
+	aelana.QuestId = nil
+	aelana.ItemDrop = nil
+	aelana.ItemDropChance = 0
+	aelana.XPWeapon = "Greatsword"
+	aelana.XPAmount = 80
+	aelana.IchorChance = 1
+	aelana.IchorAmount = { 10, 14 }
+	aelana.NPCHideRange = 450
+	aelana.AOEAttacks = nil
+
+	aelana.Kit = "Aelana"
+	aelana.WhirlwindDamage = 32
+	aelana.WhirlwindCooldown = 11
+	aelana.WhirlwindRange = 38
+	aelana.DracoKickDamage = 22
+	aelana.DracoKickCooldown = 9
+	aelana.SkybreakerDamage = 36
+	aelana.SkybreakerCooldown = 15
+	aelana.WhiteMagicDamage = 20
+	aelana.WhiteMagicCooldown = 7
+	aelana.WhiteMagicRange = 55
+
+	aelana.Animations = {
+		Idle = "rbxassetid://12074709199",
+		SlowWalk = "rbxassetid://15349948682",
+		Walk = "rbxassetid://15349948682",
+		Attack = { "rbxassetid://75252982138756" },
+		M1Chain = {
+			"rbxassetid://75252982138756",
+			"rbxassetid://83321379404970",
+			"rbxassetid://75252982138756",
+			"rbxassetid://83321379404970",
+			"rbxassetid://12074819641",
+		},
+		Crit = "rbxassetid://140565464786135",
+		EStrike = "rbxassetid://89138660171326",
+		Dash = "rbxassetid://78977275276675",
+		DashBack = "rbxassetid://12033363704",
+		DashLeft = "rbxassetid://91945772906311",
+		DashRight = "rbxassetid://115968339782731",
+		Block = "rbxassetid://75746825553579",
+		Parry = "rbxassetid://12075933616",
+		Parried = "rbxassetid://125236478541602",
+		Hit = "rbxassetid://125236478541602",
+		Air = "rbxassetid://120024992814931",
+		Whirlwind = "rbxassetid://129202616365258",
+		DracoKick = "rbxassetid://125846023799817",
+		Skybreaker = "rbxassetid://139472459421394",
+		WhiteMagic = "rbxassetid://128012851889140",
+	}
+	MobConfig.Mobs.aegirBoss = aelana
+end
+
+-- Arcueid, the True Ancestor (Lineage_Ancestor). One of the hardest fights in the game:
+-- she uses Fist M1s and crimson blood magic that heals her on every hit. At half health
+-- she ascends into the sky to rain crimson comets and ground-erupting blood beams across
+-- the flower arena, and continues calling ground beams throughout Phase 2.
+do
+	local arc = table.clone(MobConfig.Mobs.MasterKnight)
+	arc.Health = 1850
+	arc.WalkSpeed = 33
+	arc.AttackRange = 7.5
+	arc.M1Damage = 16
+	arc.M1Windup = 0.4
+	arc.M1HitGap = 0.25
+	arc.CritDamage = 28
+	arc.CritWindup = 0.75
+	arc.EDamage = 22
+	arc.ERange = 26
+	arc.Aggression = 6
+	arc.ParryChance = 0.65
+	arc.ParryTradeChance = 0.75
+	arc.DashChance = 0.55
+	arc.LiturgyWorth = 0
+	arc.QuestId = nil
+	arc.ItemDrop = nil
+	arc.ItemDropChance = 0
+	arc.XPWeapon = "Fists"
+	arc.XPAmount = 120
+	arc.IchorChance = 1
+	arc.IchorAmount = { 14, 18 }
+	arc.NPCHideRange = 450
+	arc.AOEAttacks = nil
+
+	arc.Kit = "Arc"
+	arc.LifestealShare = 0.35
+	arc.CrimsonRayDamage = 32
+	arc.CrimsonRayCooldown = 10
+	arc.CrimsonRayRange = 55
+	arc.VampireDrainDamage = 26
+	arc.VampireDrainCooldown = 11
+	arc.BloodOrbDamage = 18
+	arc.BloodOrbCooldown = 6
+	arc.BloodOrbRange = 60
+	arc.GroundBeamDamage = 26
+	arc.GroundBeamCooldown = 7.5
+	arc.GroundBeamCount = 5
+
+	arc.Animations = {
+		Idle = "rbxassetid://96039324012000",
+		SlowWalk = "rbxassetid://15349948682",
+		Walk = "rbxassetid://15349948682",
+		Attack = { "rbxassetid://91594781717410" },
+		M1Chain = {
+			"rbxassetid://91594781717410",
+			"rbxassetid://85174374982448",
+			"rbxassetid://126029733860542",
+			"rbxassetid://83421056516300",
+			"rbxassetid://127652739314319",
+		},
+		Crit = "rbxassetid://120719298691152",
+		EStrike = "rbxassetid://129341879780968",
+		Dash = "rbxassetid://84494630442432",
+		DashBack = "rbxassetid://12033363704",
+		DashLeft = "rbxassetid://91945772906311",
+		DashRight = "rbxassetid://115968339782731",
+		Block = "rbxassetid://90274625983274",
+		Parry = "rbxassetid://12075933616",
+		Air = "rbxassetid://131630220640395",
+		CrimsonRay = "rbxassetid://140268572655804",
+		VampireDrain = "rbxassetid://84861768973112",
+		VampireGrab = "rbxassetid://108023368315027",
+		BloodCast = "rbxassetid://97583385902594",
+	}
+	arc.Phases = {
+		{
+			At = 0.5,
+			Title = "Crimson Moon",
+			Body = "The sky bleeds beneath her feet.",
+			ArcSkyCataclysm = true,
+			Overrides = {
+				WalkSpeed = 36,
+				M1Windup = 0.34,
+				M1HitGap = 0.2,
+				LifestealShare = 0.45,
+				CrimsonRayCooldown = 7.5,
+				BloodOrbCooldown = 4.5,
+				GroundBeamsActive = true,
+				GroundBeamCooldown = 6,
+				GroundBeamCount = 7,
+				Aggression = 8,
+				ReactMin = 0.1,
+				ReactMax = 0.22,
+			},
+		},
+	}
+	MobConfig.Mobs.arcBossFight = arc
+end
+
+-- THE PRIMAL MAW (Lineage_Maw). Very tanky and heavy-hitting, but with a measured
+-- cadence (Aggression = 4). Fights with Monk / Caestus animations, Void Crunch, and
+-- Abyssal Downslam.
+do
+	local primal = table.clone(MobConfig.Mobs.MasterKnight)
+	primal.Health = 2200
+	primal.WalkSpeed = 27
+	primal.AttackRange = 7.5
+	primal.M1Damage = 18
+	primal.M1Windup = 0.54
+	primal.M1HitGap = 0.36
+	primal.CritDamage = 30
+	primal.CritWindup = 0.95
+	primal.EDamage = 22
+	primal.ERange = 24
+	primal.Aggression = 4
+	primal.LiturgyWorth = 0
+	primal.QuestId = nil
+	primal.ItemDrop = nil
+	primal.ItemDropChance = 0
+	primal.XPWeapon = "Fists"
+	primal.XPAmount = 90
+	primal.IchorChance = 1
+	primal.IchorAmount = { 12, 16 }
+	primal.NPCHideRange = 450
+	primal.AOEAttacks = nil
+
+	primal.Kit = "PrimalMaw"
+	primal.VoidCrunchDamage = 26
+	primal.VoidCrunchCooldown = 9
+	primal.AbyssalDownslamDamage = 36
+	primal.AbyssalDownslamCooldown = 13
+	primal.AbyssalDownslamRange = 36
+
+	primal.Animations = {
+		Idle = "rbxassetid://102436755105644",
+		SlowWalk = "rbxassetid://15349948682",
+		Walk = "rbxassetid://15349948682",
+		Attack = { "rbxassetid://120522365139110" },
+		M1Chain = {
+			"rbxassetid://120522365139110",
+			"rbxassetid://118388583927592",
+			"rbxassetid://134477588734123",
+			"rbxassetid://83421056516300",
+			"rbxassetid://127652739314319",
+		},
+		Crit = "rbxassetid://89428867846129",
+		EStrike = "rbxassetid://129341879780968",
+		Dash = "rbxassetid://78977275276675",
+		DashBack = "rbxassetid://12033363704",
+		DashLeft = "rbxassetid://91945772906311",
+		DashRight = "rbxassetid://115968339782731",
+		Block = "rbxassetid://78626426378686",
+		Parry = "rbxassetid://12075933616",
+		Air = "rbxassetid://89409612525164",
+		VoidCrunch = "rbxassetid://110763167362898",
+		AbyssalDownslam = "rbxassetid://132056011633990",
+	}
+	MobConfig.Mobs.primalMawBoss = primal
+end
+
+-- The Blind Kensei (Lineage_Seer). A katana-wielding master of the Kensei arts who uses
+-- all three Kensei skills (Zanshin, Kurai, Kirikizu) alongside the Seer racial skills.
+do
+	local seer = table.clone(MobConfig.Mobs.MasterKnight)
+	seer.Health = 1400
+	seer.WalkSpeed = 32
+	seer.AttackRange = 8
+	seer.M1Damage = 15
+	seer.M1Windup = 0.44
+	seer.M1HitGap = 0.3
+	seer.CritDamage = 26
+	seer.CritWindup = 0.8
+	seer.EDamage = 20
+	seer.ERange = 28
+	seer.Aggression = 4
+	seer.ParryChance = 0.65
+	seer.LiturgyWorth = 0
+	seer.QuestId = nil
+	seer.ItemDrop = nil
+	seer.ItemDropChance = 0
+	seer.XPWeapon = "Katana"
+	seer.XPAmount = 90
+	seer.IchorChance = 1
+	seer.IchorAmount = { 10, 14 }
+	seer.NPCHideRange = 450
+	seer.AOEAttacks = nil
+
+	seer.Kit = "Kensei"
+	seer.ZanshinDamage = 24
+	seer.ZanshinCooldown = 8
+	seer.ZanshinRange = 36
+	seer.KuraiDamage = 28
+	seer.KuraiCooldown = 11
+	seer.KuraiRange = 34
+	seer.KirikizuDamage = 22
+	seer.KirikizuCooldown = 9
+	seer.EnchantCooldown = 18
+	seer.NullGazeDamage = 18
+	seer.NullGazeCooldown = 12
+	seer.NullGazeRange = 26
+
+	seer.Animations = {
+		Idle = "rbxassetid://119845449014322",
+		SlowWalk = "rbxassetid://15349948682",
+		Walk = "rbxassetid://109826809039272",
+		Attack = { "rbxassetid://114445073328189" },
+		M1Chain = {
+			"rbxassetid://114445073328189",
+			"rbxassetid://133004135285326",
+			"rbxassetid://80789854734263",
+			"rbxassetid://104365254449720",
+			"rbxassetid://133831562453891",
+		},
+		Crit = "rbxassetid://121694381561946",
+		EStrike = "rbxassetid://105034588643859",
+		Dash = "rbxassetid://78977275276675",
+		DashBack = "rbxassetid://12033363704",
+		DashLeft = "rbxassetid://91945772906311",
+		DashRight = "rbxassetid://115968339782731",
+		Block = "rbxassetid://108301561470863",
+		Parry = "rbxassetid://85755994980927",
+		Parried = "rbxassetid://74891530644094",
+		Hit = "rbxassetid://74891530644094",
+		Air = "rbxassetid://133184595696252",
+		Zanshin = "rbxassetid://98387922517299",
+		KuraiSlash = "rbxassetid://139345216330283",
+		KuraiStrike = "rbxassetid://77971444416399",
+		Kirikizu = "rbxassetid://89034380090419",
+		ElementalEnchant = "rbxassetid://117728887359197",
+		NullGaze = "rbxassetid://129404885767130",
+	}
+	MobConfig.Mobs.seerBoss = seer
 end
 
 return MobConfig

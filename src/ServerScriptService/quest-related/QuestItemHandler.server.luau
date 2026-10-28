@@ -9,6 +9,8 @@ local ServerStorage = game:GetService("ServerStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local DataManager = require(ServerScriptService.modules.dataManager)
+local QuestManager = require(ServerScriptService.modules.QuestServer)
+local WorldEvents = require(ServerScriptService.modules.WorldEvents)
 local QuestItemReward = ReplicatedStorage.QuestSystem:WaitForChild("QuestItemReward")
 local InventoryManager = require(ServerScriptService.modules:WaitForChild("inventoryManager"))
 
@@ -61,6 +63,23 @@ local itemHandlers = {
 		if inv then
 			inv:AddItem("Lantern", 1)
 		end
+	end,
+
+	-- Dropped by world mobs for a Maw on the Lineage_Maw offering step.
+	PrimalOffering = function(player)
+		local step = QuestManager.GetStep(player, "Lineage_Maw")
+		if step == nil or step > 2 then
+			return
+		end
+		QuestManager.Signal(player, "EnemyDrop:PrimalOffering")
+		local newStep = QuestManager.GetStep(player, "Lineage_Maw") or (step + 1)
+		WorldEvents.Announce(
+			"Primal Offering Claimed",
+			`({math.min(newStep, 3)}/3) Offerings gathered for the Primal Altar.`,
+			Color3.fromRGB(155, 70, 235),
+			{ player },
+			"Void"
+		)
 	end,
 }
 

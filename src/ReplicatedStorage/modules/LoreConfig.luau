@@ -83,9 +83,9 @@ LoreConfig.Entries = {
 		Position = Vector3.new(1236, 145, -6494),
 		Text = {
 			"HERE THE KING WAS UNMADE. HERE HE IS KEPT.",
-			"The Azim was never meant to carry travellers. Its roots go down into a vault the old texts call the Hollow, where the Void that swallowed the world was pressed back into a single point and sealed.",
+			"Its roots reach down into the vault called the Hollow, where the Void that swallowed the old world was crushed into a single point and sealed.",
 			"Whoever opens it opens the Apocrypha again.",
-			"Someone has been chiselling at the seal. The marks are fresh, and very careful.",
+			"Someone has been chiselling at the seal lately. The marks are fresh, and very careful.",
 		},
 	},
 
@@ -96,7 +96,7 @@ LoreConfig.Entries = {
 		Kind = "Journal",
 		Position = Vector3.new(-1639, 106, -98),
 		Text = {
-			"Hold the gate. Do not go to the light in the valley, whatever it sounds like. The men who went came back walking, but they were not walking for themselves.",
+			"Hold the gate. Stay away from the light in the valley, whatever it sounds like. The men who went came back walking, but they were not walking for themselves.",
 			"If the relief column comes, tell them we held. If it does not come, tell no one anything. There will be no one left to tell.",
 			"Castellan Hadrien, Fort Dusk.",
 		},
@@ -110,8 +110,8 @@ LoreConfig.Entries = {
 		Position = Vector3.new(1274, 226, -751),
 		Text = {
 			"The grey-robes came down the Span again last night. They paid in purple shards, far more than what the whole catch was worth.",
-			"They did not want the fish. They wanted to know when the fog is thickest, and which way it drifts.",
-			"My wife tells me to take their shards and stop asking.",
+			"They wanted to know when the fog is thickest, and which way it drifts.",
+			"My wife tells me to take their shards and stop asking questions.",
 		},
 	},
 	kensei_exile = {
@@ -121,6 +121,7 @@ LoreConfig.Entries = {
 		Position = Vector3.new(1118, 111, -200),
 		Text = {
 			"BY DECREE OF THE IMPERIAL RULER, THE MONKS OF ZHENDAO ARE FOUND GUILTY OF TREASON.",
+			"Beneath the broken imperial seal, someone has chiseled: 'The mountain does not answer the Emperor.'",
 		},
 	},
 
@@ -144,6 +145,7 @@ LoreConfig.Entries = {
 		Position = Vector3.new(-486, 127, 576),
 		Text = {
 			"THEY TOLD US THE WAR WOULD END WHEN THE KING DID.",
+			"The King has been dust for generations. We still keep the watchfires burning, waiting for someone to come down the road and tell us who won.",
 		},
 	},
 
@@ -171,8 +173,8 @@ LoreConfig.Entries = {
 		Region = "The Verdant Wound",
 		Kind = "Account",
 		Text = {
-			"The golems came first. Before the Verdis. The Elezen wanted a guardian that would not eat, or sleep, or ask to be paid.",
-			"Wood for patience. Stone for weight. When neither was enough, they bound the two together and called it an amalgam. It did not like being two things.",
+			"The golems came first. Before the Verdis. The Elezen wanted a guardian that would work without food or rest.",
+			"Wood for patience. Stone for weight. When neither was enough, they bound the two together and called it an amalgam. It hated being two things at once.",
 		},
 	},
 	yuna_note = {
@@ -212,8 +214,8 @@ LoreConfig.Entries = {
 		Kind = "Echo",
 		Position = Vector3.new(570, 213, 640),
 		Text = {
-			"The tether shall be held at all costs. Holding onto it is crucial for our species' survival.",
-			"Sidurgu, you go first, and I shall follow.",
+			"Hold the tether, Sidurgu! Don't let go of it.",
+			"You go first, and I'll follow.",
 		},
 	},
 	surface_echo = {
@@ -234,10 +236,8 @@ LoreConfig.Entries = {
 		Position = Vector3.new(2798, 147, -3250),
 		Text = {
 			"To every walker still loyal:",
-			"The Void hasn't stopped its advance. It merely slowed down since it didn't need to consume any more.",
-			"Its appetite for destruction was filled up when it swallowed the previous world whole. For now, its hunger is sated.",
-			"But in its slowness it's become deceptive. For it is still going, but we will prevail. We will open the rifts, one by one, such that we can finally put and end to the Void's hunger.",
-			"When we have shards enough, we go to the Azim. Hierophant Caelis.",
+			"The Void slowed down after swallowing the old world, but it is waking again. We will open the rifts one by one, harvest the overflow, and turn its power into our own.",
+			"When we have gathered shards enough, we march on the Spire of the Azim. Hierophant Caelis.",
 		},
 	},
 	vw_ledger = {
@@ -260,6 +260,46 @@ LoreConfig.Entries = {
 			"You were right, and I am too frightened to say anywhere where Caelis can hear me. I haven't seen her sleep in days. We shouldn't have drank from those rifts.",
 			"If you read this, go to the Azim before she does. She must be stopped at all costs.",
 			"Enkara.",
+		},
+	},
+
+	-- Lineage accounts, recorded upon awakening a Legendary bloodline.
+	aelana_wings = {
+		Title = "Aelana's Account: The Torn Sky",
+		Region = "Vael's Rest",
+		Kind = "Account",
+		Text = {
+			"We lost our wings to the True Ancestors long before the first Spire was raised.",
+			"They came down when the First King's court broke, and they tore our wings from our backs while we still lived so nothing above the clouds could look down on them.",
+			"What we call forth now is memory: white light shaped like what was stolen. Make sure your blade is sharp enough when you meet them.",
+		},
+	},
+	arc_true_ancestors = {
+		Title = "Notes of the Record-Keeper",
+		Region = "The Spires",
+		Kind = "Account",
+		Text = {
+			"You really are a strange little thing, aren't you~? Flesh and blood, and yet stitched together from the wishes of a world that already ended once.",
+			"The others who share our blood forgot why we were made to watch. They drank too deep, grew cruel, and tore the wings from the Aegir just to own the horizon.",
+			"Don't go dying on me before you meet them, okay? It would be terribly boring to keep the records all by myself again.",
+		},
+	},
+	primal_maw_ritual = {
+		Title = "The First Hunger",
+		Region = "Ashenmere",
+		Kind = "Account",
+		Text = {
+			"Before names were carved into stone, the Maw had no voice and no master. It was only an open jaw at the bottom of the dark.",
+			"Those who carry its marrow feel the pull when their strength matures: a hunger to test themselves against the root of what made them.",
+		},
+	},
+	seer_kensei_oath = {
+		Title = "The Blind Kensei's Lesson",
+		Region = "The Order",
+		Kind = "Account",
+		Text = {
+			"A Seer who looks only with the eyes is half-blind. The Spire drinks the Void's noise and leaves a thread of stillness behind.",
+			"When the sun falls and the world goes quiet, your blade strikes by listening to what the air remembers.",
 		},
 	},
 }

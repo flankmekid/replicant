@@ -427,7 +427,41 @@ local function sealCache(player: Player, spire)
 	removeCache()
 	playSealSounds(character)
 	announce(`{player.DisplayName} Sealed the Rift`, `At the {spire.Name}.`)
+	local seerBefore = QuestManager.GetStep(player, "Lineage_Seer")
 	signalRiftCleared({ player })
+	QuestManager.Signal(player, "CacheSealedAtSpire")
+	if seerBefore == 0 and QuestManager.GetStep(player, "Lineage_Seer") == 1 then
+		local lineageRemote = ReplicatedStorage.QuestSystem:FindFirstChild("LineageEvent")
+		if lineageRemote and lineageRemote:IsA("RemoteEvent") then
+			lineageRemote:FireClient(player, "SeerSpirePopup")
+		end
+	end
+end
+
+-- Consumes the carried Rift Cache when an Aegir brings it directly to Aelana instead of
+-- sealing it at a Spire.
+_G.ConsumeRiftCache = function(player: Player, targetPosition: Vector3?): boolean
+	if cache.bearer ~= player or cache.sealed then
+		return false
+	end
+	local character = player.Character
+	if not character or character:GetAttribute("Downed") then
+		return false
+	end
+
+	cache.sealed = true
+	local ichor = rollRange(Config.SealIchor)
+	if WorldEvents.IsFullMoon() then
+		ichor *= 2
+	end
+	IchorDrops.Give(player, ichor, targetPosition)
+	DataManager.AddLiturgy(player, Config.SealLiturgy)
+	removeCache()
+	playSealSounds(character)
+	announce(`{player.DisplayName} Surrendered the Cache`, "To Aelana.")
+	signalRiftCleared({ player })
+	QuestManager.Signal(player, "CacheReturnedToAelana")
+	return true
 end
 
 local function createSealPrompts()

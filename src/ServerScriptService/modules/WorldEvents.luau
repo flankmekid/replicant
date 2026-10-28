@@ -99,6 +99,8 @@ end
 -- @style: "Void" for a banner on a black ink smear, "Period" for a night or dawn
 -- banner (plain, and hideable in the Options menu), or nil for the plain banner
 -- @isBoss: true for boss banners (rendered center-middle of screen without subtext)
+-- @sound: an optional sound asset ID to play when showing the banner
+-- @isDefeat: true if this is a boss defeat announcement (plays victory fanfare)
 --
 -- Return: nothing.
 function WorldEvents.Announce(
@@ -107,7 +109,9 @@ function WorldEvents.Announce(
 	accent: Color3?,
 	recipients: { Player }?,
 	style: string?,
-	isBoss: boolean?
+	isBoss: boolean?,
+	sound: string?,
+	isDefeat: boolean?
 )
 	local payload = {
 		Title = title,
@@ -115,6 +119,8 @@ function WorldEvents.Announce(
 		Accent = accent,
 		Style = style,
 		IsBoss = isBoss,
+		Sound = sound,
+		IsDefeat = isDefeat,
 	}
 	if recipients then
 		for _, player in ipairs(recipients) do

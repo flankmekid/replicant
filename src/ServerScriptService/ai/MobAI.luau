@@ -56,10 +56,11 @@ local detectionSoundTemplate = ReplicatedStorage.assets.sounds:FindFirstChild("M
 local CombatCore = require(game.ServerScriptService.root.serverFramework.Combat._Shared.CombatCore)
 
 local function isAlive(model)
-	return model
-		and model.PrimaryPart
-		and model:FindFirstChild("Humanoid")
-		and model.Humanoid.Health > 0
+	if not model or not model.PrimaryPart then
+		return false
+	end
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	return hum ~= nil and hum.Health > 0
 end
 
 local function isPlayerTargetable(char)
@@ -589,10 +590,20 @@ local function onDeath(mob)
 				qm.Signal(ally, "Kill:" .. mob.Name)
 			end
 		end
-		if cfg.ItemDrop and math.random() <= (cfg.ItemDropChance or 0) then
+		if cfg.ItemDrop then
 			local irm = _G.ItemRewardManager
 			if irm then
-				irm.GiveReward(topDealer, cfg.ItemDrop)
+				if math.random() <= (cfg.ItemDropChance or 0) then
+					irm.GiveReward(topDealer, cfg.ItemDrop)
+				end
+				local deathAt = mob.Model.PrimaryPart.Position
+				for _, ally in
+					ipairs(PartyService.MembersNear(topDealer, deathAt, partyCreditRadius))
+				do
+					if math.random() <= (cfg.ItemDropChance or 0) then
+						irm.GiveReward(ally, cfg.ItemDrop)
+					end
+				end
 			end
 		end
 		IchorDrops.Grant(topDealer, cfg, mob.Model.PrimaryPart.Position)
@@ -733,12 +744,18 @@ local function fireHitbox(mob, damage, isHeavy, attackToken)
 			if isParrying then
 				stateManager.SetStun(mob.Model, true, 2, 2)
 				stateManager.SetState(mob.Model, "Parried", true, 2)
-				local stunAnimId = mob.Model.Humanoid.RigType == Enum.HumanoidRigType.R6
-						and "rbxassetid://10700696839"
-					or "rbxassetid://71380271624004"
-				local stunAnim = Instance.new("Animation")
-				stunAnim.AnimationId = stunAnimId
-				local track = mob.Model.Humanoid:LoadAnimation(stunAnim)
+				local track
+				if mob.Animations and mob.Animations.Parried then
+					track = mob.Animations.Parried
+				else
+					local stunAnimId = mob.Model.Humanoid.RigType == Enum.HumanoidRigType.R6
+							and "rbxassetid://10700696839"
+						or "rbxassetid://71380271624004"
+					local stunAnim = Instance.new("Animation")
+					stunAnim.AnimationId = stunAnimId
+					track = mob.Model.Humanoid:LoadAnimation(stunAnim)
+					stunAnim:Destroy()
+				end
 				track.Priority = Enum.AnimationPriority.Action4
 				track:Play()
 				mob.Model["Right Arm"].parry:Play()
@@ -945,14 +962,18 @@ local function handleWander(mob, cfg)
 
 	task.spawn(function()
 		while mob.State == "WANDER" and isAlive(mob.Model) do
+			local hum = mob.Model:FindFirstChildOfClass("Humanoid")
+			if not hum then
+				break
+			end
 			local spawnPos = mob.SpawnCFrame.Position
 			local angle = math.random() * math.pi * 2
 			local radius = math.random() * (cfg.WanderRadius or 20)
 			local dest = spawnPos
 				+ Vector3.new(math.cos(angle) * radius, 0, math.sin(angle) * radius)
-			mob.Model.Humanoid.WalkSpeed = cfg.WalkSpeed / 2
+			hum.WalkSpeed = cfg.WalkSpeed / 2
 			faceTarget(mob, dest)
-			mob.Model.Humanoid:MoveTo(dest)
+			hum:MoveTo(dest)
 			if mob.Animations.SlowWalk and not mob.Animations.SlowWalk.IsPlaying then
 				mob.Animations.SlowWalk:Play()
 			end
@@ -966,11 +987,16 @@ local function handleWander(mob, cfg)
 				if mob.State ~= "WANDER" then
 					break
 				end
-			until (mob.Model.PrimaryPart.Position - dest).Magnitude < 3 or elapsed >= timeout
-			if mob.State ~= "WANDER" then
+			until not mob.Model.PrimaryPart
+				or (mob.Model.PrimaryPart.Position - dest).Magnitude < 3
+				or elapsed >= timeout
+			if mob.State ~= "WANDER" or not isAlive(mob.Model) then
 				break
 			end
-			mob.Model.Humanoid:MoveTo(mob.Model.PrimaryPart.Position)
+			local humCurrent = mob.Model:FindFirstChildOfClass("Humanoid")
+			if humCurrent and mob.Model.PrimaryPart then
+				humCurrent:MoveTo(mob.Model.PrimaryPart.Position)
+			end
 			if mob.Animations.SlowWalk and mob.Animations.SlowWalk.IsPlaying then
 				mob.Animations.SlowWalk:Stop()
 			end
@@ -997,7 +1023,12 @@ local function handleSearch(mob, cfg)
 			return
 		end
 
-		mob.Model.Humanoid:MoveTo(searchPos)
+		local hum = mob.Model:FindFirstChildOfClass("Humanoid")
+		if not hum then
+			mob.IsSearching = false
+			return
+		end
+		hum:MoveTo(searchPos)
 		if not mob.Animations.Walk.IsPlaying then
 			mob.Animations.Idle:Stop()
 			if mob.Animations.SlowWalk and mob.Animations.SlowWalk.IsPlaying then
@@ -1022,12 +1053,16 @@ local function handleSearch(mob, cfg)
 				mob.Aggroed = true
 				mob.AggroLostTime = nil
 				mob.State = "CHASE"
-				mob.Model.Humanoid.WalkSpeed = cfg.WalkSpeed
+				local chaseHum = mob.Model:FindFirstChildOfClass("Humanoid")
+				if chaseHum then
+					chaseHum.WalkSpeed = cfg.WalkSpeed
+				end
 				mergeCombatGroup(mob, mob.LOSTarget)
 				mob.IsSearching = false
 				return
 			end
-		until (mob.Model.PrimaryPart.Position - searchPos).Magnitude < 4
+		until not mob.Model.PrimaryPart
+			or (mob.Model.PrimaryPart.Position - searchPos).Magnitude < 4
 			or travelElapsed >= travelTimeout
 
 		if mob.State ~= "SEARCH" then
@@ -1486,6 +1521,13 @@ function MobAI.Spawn(mobName, spawnCFrame)
 	gyro.Parent = model.PrimaryPart
 
 	model:SetAttribute("LiturgyWorth", cfg.LiturgyWorth or 0)
+	if cfg.Animations and cfg.Animations.Hit then
+		if type(cfg.Animations.Hit) == "table" then
+			model:SetAttribute("HitAnim", cfg.Animations.Hit[1])
+		else
+			model:SetAttribute("HitAnim", cfg.Animations.Hit)
+		end
+	end
 
 	for _, part in ipairs(model:GetDescendants()) do
 		if part:IsA("BasePart") then

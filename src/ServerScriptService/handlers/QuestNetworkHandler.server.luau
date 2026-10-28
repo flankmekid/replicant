@@ -33,6 +33,27 @@ QuestActionRemote.OnServerEvent:Connect(function(player, action, questId)
 	end
 end)
 
+local function hasLevel25Weapon(player)
+	local stats = player:FindFirstChild("PlayerStats")
+	local weaponData = stats and stats:FindFirstChild("WeaponData")
+	if not weaponData then
+		return false
+	end
+	for _, wFolder in ipairs(weaponData:GetChildren()) do
+		local lvl = wFolder:FindFirstChild("Level")
+		if lvl and lvl:IsA("IntValue") and lvl.Value >= 25 then
+			return true
+		end
+	end
+	return false
+end
+
+local function playerRace(player)
+	local stats = player:FindFirstChild("PlayerStats")
+	local raceVal = stats and stats:FindFirstChild("Race")
+	return if raceVal and raceVal:IsA("StringValue") then raceVal.Value else ""
+end
+
 local function questState(questData, player, questId)
 	local entry = DataManager.GetActiveQuestEntry(player, questId)
 	-- Seconds until a daily quest can be taken again, or 0.
@@ -42,6 +63,8 @@ local function questState(questData, player, questId)
 		completed = table.find(questData.Completed, questId) ~= nil,
 		progress = entry and entry.Progress or 0,
 		cooldown = if type(readyAt) == "number" then math.max(0, readyAt - os.time()) else 0,
+		hasLevel25 = hasLevel25Weapon(player),
+		race = playerRace(player),
 	}
 end
 

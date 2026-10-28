@@ -26,7 +26,7 @@ RaceConfig.Races = {
 			SkinColor = Color3.fromRGB(255, 204, 153),
 			HairColor = Color3.fromRGB(100, 50, 16),
 		},
-		Description = "Resilient and adaptable, they have withstood countless battles throughout history.",
+		Description = "Resilient and adaptable. Survived countless battles when the world broke.",
 	},
 
 	["Elezen"] = {
@@ -37,7 +37,7 @@ RaceConfig.Races = {
 			HairColor = Color3.fromRGB(255, 255, 255),
 			Accessory = "ElfEars",
 		},
-		Description = "Avid scholars, enjoyers of nature.",
+		Description = "Avid scholars, enjoyers of nature. The forest they tried to grow outlived them.",
 	},
 
 	["Grob"] = {
@@ -48,7 +48,7 @@ RaceConfig.Races = {
 			HairColor = Color3.fromRGB(50, 100, 50),
 			Accessory = "GoblinEars",
 		},
-		Description = "Greedy scavengers, creatures spat out of the Void.",
+		Description = "Greedy scavengers spat out of the Void. Always looking for coin.",
 	},
 
 	-- Uncommon races.
@@ -60,7 +60,7 @@ RaceConfig.Races = {
 			SkinColor = Color3.fromRGB(141, 200, 123),
 			HairColor = Color3.fromRGB(43, 74, 38),
 		},
-		Description = "Experiments of the Elezen attempting to recreate nature.",
+		Description = "Treefolk made by the Elezen to replace dying plants. Now they wander the woods alone.",
 	},
 
 	["Arach"] = {
@@ -71,7 +71,7 @@ RaceConfig.Races = {
 			HairColor = Color3.fromRGB(45, 0, 0),
 			Accessories = { "SpiderFangs", "SpiderEyes" },
 		},
-		Description = "'Go out there and show them what we can truly do as a group.' -Spider Queen Quelana.",
+		Description = "'Go out there and show them what we can truly do as a group.' -Spider Queen Quelana. Spiderfolk who swarm together with tough shells and venom.",
 	},
 
 	-- Rare races.
@@ -85,7 +85,7 @@ RaceConfig.Races = {
 			HairColor = Color3.fromRGB(98, 51, 51),
 			RightArm = "RightArmSpike",
 		},
-		Description = "An abomination made of flesh.",
+		Description = "Made of raw flesh and bone. Their arms spike out when things get bloody.",
 	},
 
 	["Karu"] = {
@@ -96,7 +96,7 @@ RaceConfig.Races = {
 			HairColor = Color3.fromRGB(191, 181, 176),
 			Accessories = { "RamHorns", "GoatTail" },
 		},
-		Description = "Sturdy mountain dwellers.",
+		Description = "Sturdy mountain folk with heavy horns. Hard to knock down.",
 	},
 
 	["Meskar"] = {
@@ -107,7 +107,7 @@ RaceConfig.Races = {
 			HairColor = Color3.fromRGB(255, 255, 255),
 			Accessory = "SkullFace",
 		},
-		Description = "Nimble, but very fragile.",
+		Description = "Nimble, but very fragile. Wear skull masks and sprint across the sand.",
 	},
 
 	-- Epic races.
@@ -120,7 +120,7 @@ RaceConfig.Races = {
 			HairColor = Color3.fromRGB(56, 73, 140),
 			Accessory = "SharkFins",
 		},
-		Description = "Akin to sharks, their determination stood the test of time.",
+		Description = "Shark-like people whose seas dried up. Tough skin and a mean bite.",
 	},
 
 	["Seer"] = {
@@ -132,7 +132,7 @@ RaceConfig.Races = {
 			HairColor = Color3.fromRGB(0, 0, 0),
 			Accessory = "seerParticle",
 		},
-		Description = "The eye sees all who dare cross its path...",
+		Description = "Blind fighters who sense every shift in the air. Hard to catch off guard.",
 	},
 
 	-- Legendary races.
@@ -147,7 +147,7 @@ RaceConfig.Races = {
 			HairColor = Color3.fromRGB(57, 57, 99),
 			Accessories = { "mawHead2", "mawHeadTop" },
 		},
-		Description = "Creatures of the void, masters of wyrmholes.",
+		Description = "Creatures with an empty hole where their head should be. Can open rifts and swallow almost anything.",
 	},
 
 	["Ancestor"] = {
@@ -158,7 +158,7 @@ RaceConfig.Races = {
 			HairColor = Color3.fromRGB(254, 244, 221),
 			Accessory = "RedHalo",
 		},
-		Description = "...?",
+		Description = "Ancient vampires from the old world. Arrogant, fast, and drink blood.",
 	},
 
 	["Aegir"] = {
@@ -169,7 +169,7 @@ RaceConfig.Races = {
 			HairColor = Color3.fromRGB(248, 248, 248),
 			Accessory = "dragonHorns",
 		},
-		Description = "An ancient race of the skies, left to remnants of their former glory.",
+		Description = "Winged folk who got dragged down from the sky. Still carry horns and light-memory.",
 	},
 }
 

@@ -208,6 +208,12 @@ function DownedManager.CheckDownedCondition(char, damage, isInstantKill)
 		return false
 	end
 
+	-- Do not down a character that is already under the map / in the void
+	local root = char:FindFirstChild("HumanoidRootPart")
+	if root and root.Position.Y < -150 then
+		return false
+	end
+
 	if potentialHealth <= threshold then
 		DownedManager.KnockDown(char)
 		hum.Health = math.max(1, threshold)
@@ -264,6 +270,15 @@ function DownedManager.KnockDown(char)
 				break
 			end
 
+			-- A downed player who falls under the map dies immediately so they can respawn
+			local liveRoot = char:FindFirstChild("HumanoidRootPart")
+			if not liveRoot or liveRoot.Position.Y < -150 then
+				DownedData[char] = nil
+				liveHum.Health = 0
+				liveHum:ChangeState(Enum.HumanoidStateType.Dead)
+				break
+			end
+
 			if not data.Carrier and not data.BeingExecuted then
 				data.Timer = data.Timer - 1
 				if data.Timer <= 0 then
@@ -286,6 +301,16 @@ function DownedManager.Revive(char)
 
 	if not char.Parent or not hum or hum.Health <= 0 then
 		DownedData[char] = nil
+		return
+	end
+
+	local root = char:FindFirstChild("HumanoidRootPart")
+	if not root or root.Position.Y < -150 then
+		DownedData[char] = nil
+		StateHandler.RemoveStates(char, "Downed")
+		StateHandler.RemoveStates(char, "CantAnything")
+		hum.Health = 0
+		hum:ChangeState(Enum.HumanoidStateType.Dead)
 		return
 	end
 
@@ -316,7 +341,6 @@ function DownedManager.Revive(char)
 		hum:SetStateEnabled(Enum.HumanoidStateType.Physics, false)
 
 		-- Make the client-owned Humanoid see the ground.
-		local root = char:FindFirstChild("HumanoidRootPart")
 		if root then
 			local _, y, _ = root.CFrame:ToEulerAnglesYXZ()
 			FallTracker.Reset(char)

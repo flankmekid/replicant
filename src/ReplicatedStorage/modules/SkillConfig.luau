@@ -115,7 +115,7 @@ SkillConfig.Skills = {
 	-- Awakened second racial skills (T).
 	["Crimson Ray"] = { Mana = 35, Cooldown = 18 }, -- Ancestor.
 	["Skybreaker Downslam"] = { Mana = 35, Cooldown = 20, HyperArmorDuration = 1.85 }, -- Aegir.
-	["Abyssal Downslam"] = { Mana = 35, Cooldown = 22, HyperArmorDuration = 1.45 }, -- Maw.
+	["Abyssal Downslam"] = { Mana = 35, Cooldown = 22, HyperArmorDuration = 1.68 }, -- Maw.
 	["Elemental Enchant"] = { Mana = 30, Cooldown = 22, Type = "Buff" }, -- Seer.
 }
 

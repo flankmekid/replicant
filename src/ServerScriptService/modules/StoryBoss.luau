@@ -31,6 +31,8 @@ local PartyService = require(ServerScriptService.modules.PartyService)
 local WorldAnchors = require(ReplicatedStorage.modules.WorldAnchors)
 local stateManager = require(ReplicatedStorage.modules.stateHandler)
 
+local defeatSoundId = "rbxassetid://78086696314067"
+
 local StoryBoss = {}
 
 export type Replay = {
@@ -38,6 +40,12 @@ export type Replay = {
 	-- workspace.WorldAnchors.Story.<Altar>: its rune and prompt face the anchor's front.
 	Altar: string,
 	AltarPosition: Vector3,
+	-- Optional prompt labels on the altar; defaults to "Challenge" and config.Name.
+	ActionText: string?,
+	ObjectText: string?,
+	-- True when a dialogue or script calls Challenge directly instead of building a stone
+	-- plinth in the world.
+	NoAltar: boolean?,
 	-- Whether a player may call the boss at the altar and share its spoils.
 	Unlocked: (Player) -> boolean,
 	-- Shown to a player the altar does not answer yet.
@@ -71,6 +79,13 @@ export type Config = {
 	Music: string?,
 	-- Called with the model after it spawns, for the boss's trappings.
 	Dress: ((Model) -> ())?,
+	-- Optional hooks when a fight begins and ends (for example, hiding a static quest NPC
+	-- who stands in the same arena).
+	OnFightStart: ((Model) -> ())?,
+	OnFightEnd: (() -> ())?,
+	-- True when only the challenger/leader receives quest clear credit (QuestManager.Signal),
+	-- preventing party members from cheesing a quest they do not qualify for or haven't started.
+	LeaderOnlyCredit: boolean?,
 	-- True when the boss rises only at its altar, even for players at its quest step.
 	AltarOnly: boolean?,
 	-- A share of its health: at or below it the boss yields and leaves instead of dying.
@@ -117,6 +132,11 @@ local function sendTo(player: Player, position: Vector3, facing: Vector3)
 		player:RequestStreamAroundAsync(position, 5)
 	end)
 	FallTracker.Reset(character)
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+	end
 	local flatFacing = Vector3.new(facing.X, position.Y, facing.Z)
 	character:PivotTo(
 		CFrame.lookAt(position + Vector3.new(0, 3, 0), flatFacing + Vector3.new(0, 3, 0))
@@ -220,8 +240,8 @@ local function buildAltar(config: Config, replay: Replay, onUse: (Player) -> ())
 	light.Parent = rune
 
 	local prompt = Instance.new("ProximityPrompt")
-	prompt.ActionText = "Challenge"
-	prompt.ObjectText = config.Name
+	prompt.ActionText = replay.ActionText or "Challenge"
+	prompt.ObjectText = replay.ObjectText or config.Name
 	prompt.HoldDuration = 1
 	prompt.MaxActivationDistance = 10
 	prompt.RequiresLineOfSight = false
@@ -324,7 +344,7 @@ function StoryBoss.Register(config: Config)
 
 	local watchFalls
 
-	local function endFight()
+	local function endFight(killedModel: Model?)
 		boss = nil
 		refreshMusic()
 		for _, connection in ipairs(fallWatchers) do
@@ -332,8 +352,25 @@ function StoryBoss.Register(config: Config)
 		end
 		fallWatchers = {}
 		someoneFell = false
+		for _, p in ipairs(fighters) do
+			p:SetAttribute("InBossFight", nil)
+		end
 		fighters = {}
 		riseAllowedAt = os.clock() + riseDelay
+		if config.OnFightEnd then
+			if killedModel and killedModel.Parent then
+				task.spawn(function()
+					while killedModel.Parent do
+						task.wait(0.25)
+					end
+					if not boss then
+						config.OnFightEnd()
+					end
+				end)
+			else
+				task.spawn(config.OnFightEnd)
+			end
+		end
 	end
 
 	-- The group lost: everyone who fought has fallen or left. The boss goes at once, so
@@ -343,6 +380,15 @@ function StoryBoss.Register(config: Config)
 			return
 		end
 		local losers = table.clone(fighters)
+		for _, loser in ipairs(losers) do
+			loser:SetAttribute("DiedToBoss", config.Name)
+			loser:SetAttribute("InBossFight", nil)
+			task.delay(12, function()
+				if loser and loser.Parent then
+					loser:SetAttribute("DiedToBoss", nil)
+				end
+			end)
+		end
 		BossAI.Despawn(boss)
 		endFight()
 		sent = {}
@@ -359,15 +405,34 @@ function StoryBoss.Register(config: Config)
 	-- A death, or a character that goes away (a respawn or a return to the menu), counts
 	-- as a fall.
 	watchFalls = function(players: { Player })
-		local function fell()
+		local function fell(player: Player?)
 			someoneFell = true
+			if player then
+				player:SetAttribute("DiedToBoss", config.Name)
+				task.delay(12, function()
+					if player and player.Parent then
+						player:SetAttribute("DiedToBoss", nil)
+					end
+				end)
+			end
 			task.defer(checkDefeat)
 		end
 		for _, player in ipairs(players) do
-			table.insert(fallWatchers, player.CharacterRemoving:Connect(fell))
+			player:SetAttribute("InBossFight", config.Name)
+			table.insert(
+				fallWatchers,
+				player.CharacterRemoving:Connect(function()
+					fell(player)
+				end)
+			)
 			local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 			if humanoid then
-				table.insert(fallWatchers, humanoid.Died:Connect(fell))
+				table.insert(
+					fallWatchers,
+					humanoid.Died:Connect(function()
+						fell(player)
+					end)
+				)
 			end
 		end
 	end
@@ -404,32 +469,54 @@ function StoryBoss.Register(config: Config)
 			return
 		end
 		local winners = fightersWithin(creditRadius)
-		endFight()
+		endFight(current.Model)
 
-		-- Everyone in the fight shares the spoils, except a player whose quest step this
-		-- fight finishes: the quest pays them. Decide before the signal.
+		-- The challenger / party leader who initiated this fight.
+		local leader = fighters[1]
+
+		-- Everyone who unlocked the replay shares the spoils, except a player whose quest
+		-- step this fight finishes: the quest pays them. Decide before the signal.
 		local replayers = {}
 		for _, player in ipairs(winners) do
-			if not atStep(player) then
+			local isReplayer = replayer(player)
+			local allowedSpoils = not config.LeaderOnlyCredit
+				or player == leader
+				or (config.QuestId ~= nil and StoryBoss.QuestDone(player, config.QuestId))
+			if isReplayer and not atStep(player) and allowedSpoils then
 				table.insert(replayers, player)
 			end
 		end
-		for _, player in ipairs(winners) do
-			QuestManager.Signal(player, config.Event)
+
+		if config.LeaderOnlyCredit then
+			-- Only the leader/challenger earns quest completion credit; party members
+			-- cannot cheese a quest they don't have the race for or haven't started.
+			if leader and leader.Parent and (table.find(winners, leader) or #winners > 0) then
+				QuestManager.Signal(leader, config.Event)
+			end
+		else
+			for _, player in ipairs(winners) do
+				QuestManager.Signal(player, config.Event)
+			end
 		end
-		WorldEvents.Announce(config.FallTitle, nil, config.Color, winners, config.BannerStyle, true)
+
+		WorldEvents.Announce(
+			config.FallTitle,
+			nil,
+			config.Color,
+			winners,
+			config.BannerStyle,
+			true,
+			defeatSoundId,
+			true
+		)
 		for _, player in ipairs(replayers) do
 			paySpoils(player)
 		end
 
-		if #sent > 0 then
+		if #sent > 0 and replay then
 			local group = sent
 			sent = {}
 			task.delay(returnDelay, function()
-				local altar = Workspace:FindFirstChild(replay.Altar)
-				if not altar or not altar.PrimaryPart then
-					return
-				end
 				local home = {}
 				for _, player in ipairs(group) do
 					local root = rootOf(player)
@@ -437,11 +524,22 @@ function StoryBoss.Register(config: Config)
 						table.insert(home, player)
 					end
 				end
-				-- They land in front of the altar, facing it.
-				local front = altar.PrimaryPart.CFrame * CFrame.new(0, 0, -6)
-				for i, player in ipairs(home) do
-					local spot = front * CFrame.new((i - (#home + 1) / 2) * 3, 0, 0)
-					sendTo(player, StoryBoss.Ground(spot.Position), altar.PrimaryPart.Position)
+				local altar = Workspace:FindFirstChild(replay.Altar)
+				if altar and altar:IsA("Model") and altar.PrimaryPart then
+					-- They land in front of the altar, facing it.
+					local front = altar.PrimaryPart.CFrame * CFrame.new(0, 0, -6)
+					for i, player in ipairs(home) do
+						local spot = front * CFrame.new((i - (#home + 1) / 2) * 3, 0, 0)
+						sendTo(player, StoryBoss.Ground(spot.Position), altar.PrimaryPart.Position)
+					end
+				else
+					local anchor =
+						WorldAnchors.CFrame("Story", replay.Altar, CFrame.new(replay.AltarPosition))
+					local front = anchor * CFrame.new(0, 0, -6)
+					for i, player in ipairs(home) do
+						local spot = front * CFrame.new((i - (#home + 1) / 2) * 3, 0, 0)
+						sendTo(player, StoryBoss.Ground(spot.Position), anchor.Position)
+					end
 				end
 			end)
 		end
@@ -482,6 +580,9 @@ function StoryBoss.Register(config: Config)
 		BossAI.FitHealth(spawned, #challengers)
 		if config.Dress then
 			config.Dress(model)
+		end
+		if config.OnFightStart then
+			task.spawn(config.OnFightStart, model)
 		end
 
 		boss = spawned
@@ -524,67 +625,97 @@ function StoryBoss.Register(config: Config)
 		end)
 	end
 
-	if replay then
-		buildAltar(config, replay, function(player: Player)
-			local root = rootOf(player)
-			local altar = Workspace:FindFirstChild(replay.Altar)
-			if not root or not altar or not altar.PrimaryPart then
-				return
+	local function challenge(player: Player): boolean
+		local root = rootOf(player)
+		if not root or not replay then
+			return false
+		end
+		local altar = not replay.NoAltar and Workspace:FindFirstChild(replay.Altar) or nil
+		local originPos = if altar
+				and altar:IsA("Model")
+				and altar.PrimaryPart
+			then altar.PrimaryPart.Position
+			else WorldAnchors.Position("Story", replay.Altar, replay.AltarPosition)
+		if (root.Position - originPos).Magnitude > altarRange then
+			return false
+		end
+		if boss then
+			local leader = fighters[1]
+			local who = if leader then leader.DisplayName else "Someone"
+			WorldEvents.Announce(
+				config.Name,
+				`{who} is fighting it. Wait for them to finish.`,
+				config.Color,
+				{ player }
+			)
+			return false
+		end
+		if not PartyService.IsLeader(player) then
+			WorldEvents.Announce(
+				config.Name,
+				"Only your party leader can challenge it.",
+				config.Color,
+				{ player }
+			)
+			return false
+		end
+		if not eligible(player) then
+			WorldEvents.Announce(config.Name, replay.LockedHint, config.Color, { player })
+			return false
+		end
+		if os.clock() < riseAllowedAt then
+			WorldEvents.Announce(config.Name, "The altar is still cold.", config.Color, { player })
+			return false
+		end
+		-- The challenger brings their entire party, regardless of distance.
+		local challengers = {}
+		for _, member in ipairs(PartyService.GetMembers(player)) do
+			if member == player or rootOf(member) ~= nil then
+				table.insert(challengers, member)
 			end
-			if (root.Position - altar.PrimaryPart.Position).Magnitude > altarRange then
-				return
-			end
-			if boss then
-				local leader = fighters[1]
-				local who = if leader then leader.DisplayName else "Someone"
-				WorldEvents.Announce(
-					config.Name,
-					`{who} is fighting it. Wait for them to finish.`,
-					config.Color,
-					{ player }
-				)
-				return
-			end
-			if not PartyService.IsLeader(player) then
-				WorldEvents.Announce(
-					config.Name,
-					"Only your party leader can challenge it.",
-					config.Color,
-					{ player }
-				)
-				return
-			end
-			if not eligible(player) then
-				WorldEvents.Announce(config.Name, replay.LockedHint, config.Color, { player })
-				return
-			end
-			if os.clock() < riseAllowedAt then
-				WorldEvents.Announce(
-					config.Name,
-					"The altar is still cold.",
-					config.Color,
-					{ player }
-				)
-				return
-			end
-			-- The challenger brings their party. To an island, only the members close
-			-- enough to the altar go along.
-			local challengers = {}
-			for _, member in ipairs(PartyService.GetMembers(player)) do
-				local memberRoot = rootOf(member)
-				local near = memberRoot
-					and (memberRoot.Position - altar.PrimaryPart.Position).Magnitude
-						<= partyRange
-				if member == player or not replay.Teleport or near then
-					table.insert(challengers, member)
+		end
+
+		-- Party members should get teleported to the boss arena when challenged, at any range.
+		if replay.Teleport then
+			sent = challengers
+			sendGroup(challengers, arena, landingRadius)
+		else
+			-- Even without an altar return, send any distant party members directly to the arena
+			local distant = {}
+			for _, member in ipairs(challengers) do
+				local mRoot = rootOf(member)
+				if mRoot and (mRoot.Position - arena).Magnitude > triggerRadius then
+					table.insert(distant, member)
 				end
 			end
-			if replay.Teleport then
-				sent = challengers
-				sendGroup(challengers, arena, landingRadius)
+			if #distant > 0 then
+				sendGroup(distant, arena, landingRadius)
 			end
-			rise(challengers)
-		end)
+		end
+
+		rise(challengers)
+		return true
+	end
+
+	if replay then
+		if replay.NoAltar then
+			local anchorPos = WorldAnchors.Position("Story", replay.Altar, replay.AltarPosition)
+			local ground = StoryBoss.Ground(anchorPos)
+			local marker = Instance.new("Part")
+			marker.Name = replay.Altar .. "Marker"
+			marker.Anchored = true
+			marker.CanCollide = false
+			marker.CanQuery = false
+			marker.CanTouch = false
+			marker.Transparency = 1
+			marker.Size = Vector3.new(1, 1, 1)
+			marker.Position = ground + Vector3.new(0, 3, 0)
+			marker.Parent = markerFolder()
+		else
+			buildAltar(config, replay, function(player: Player)
+				challenge(player)
+			end)
+		end
 	end
 
 	-- A story boss is in no MobServer slot, so its AI runs here, every frame it lives.
@@ -622,11 +753,25 @@ function StoryBoss.Register(config: Config)
 				-- The first player at the step to come near wakes it for their party.
 				local first = within(triggerRadius, atStep)[1]
 				if first then
-					rise(PartyService.GetMembers(first))
+					local members = {}
+					for _, m in ipairs(PartyService.GetMembers(first)) do
+						if m == first or rootOf(m) ~= nil then
+							table.insert(members, m)
+						end
+					end
+					if replay and replay.Teleport then
+						sent = members
+						sendGroup(members, arena, landingRadius)
+					end
+					rise(members)
 				end
 			end
 		end
 	end)
+
+	return {
+		Challenge = challenge,
+	}
 end
 
 return StoryBoss

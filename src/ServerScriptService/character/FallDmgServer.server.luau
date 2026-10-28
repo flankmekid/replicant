@@ -124,20 +124,65 @@ end)
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
 
--- Returns whether the root part is over a floor, and whether that floor is water.
+-- Whether a world point holds terrain water.
+local function isPointInWater(position: Vector3): boolean
+	local cell = Vector3.new(
+		math.floor(position.X / 4) * 4,
+		math.floor(position.Y / 4) * 4,
+		math.floor(position.Z / 4) * 4
+	)
+	local materials, occupancies =
+		workspace.Terrain:ReadVoxels(Region3.new(cell, cell + Vector3.new(4, 4, 4)), 4)
+	return materials[1][1][1] == Enum.Material.Water and occupancies[1][1][1] > 0
+end
+
+-- Checks whether the character is submerged in water or swimming.
+local function checkWater(character, root): boolean
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		if humanoid:GetState() == Enum.HumanoidStateType.Swimming then
+			return true
+		end
+		if humanoid.FloorMaterial == Enum.Material.Water then
+			return true
+		end
+	end
+	if not root then
+		return false
+	end
+	local pos = root.Position
+	if
+		isPointInWater(pos)
+		or isPointInWater(pos + Vector3.new(0, 2, 0))
+		or isPointInWater(pos - Vector3.new(0, 2, 0))
+	then
+		return true
+	end
+	return false
+end
+
+-- Returns whether the root part is over a floor, and whether the character is in water.
 local function probeGround(character, root)
 	rayParams.FilterDescendantsInstances = { character }
 	local result = workspace:Raycast(root.Position, Vector3.new(0, -groundRayLength, 0), rayParams)
+	local inWater = checkWater(character, root)
+		or (result ~= nil and result.Material == Enum.Material.Water)
 	if not result then
-		return false, false
+		return false, inWater
 	end
-	return true, result.Material == Enum.Material.Water
+	return true, inWater
 end
 
 local function onLanded(player, character, serverDistance)
 	local landedAt = os.clock()
 	task.wait(reportWait)
 	if player.Character ~= character then
+		return
+	end
+
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root and checkWater(character, root) then
+		reports[player] = nil
 		return
 	end
 
@@ -183,16 +228,18 @@ RunService.Heartbeat:Connect(function()
 		t.lastPos = pos
 		local grounded, inWater = probeGround(character, root)
 
-		-- No fall counts in the menu, in a ragdoll, across a teleport, or just after a
-		-- script moved the character.
+		-- No fall counts in the menu, in a ragdoll, across a teleport, just after a
+		-- script moved the character, while in water, or under the map.
 		if
 			teleported
 			or (t.resetUntil and os.clock() < t.resetUntil)
 			or not player:GetAttribute("HasPressedPlay")
 			or stateHandler.GetState(character, "Ragdolled")
+			or inWater
+			or y < -150
 		then
 			t.startY = y
-			t.airborne = not grounded
+			t.airborne = not grounded and not inWater
 		elseif not grounded then
 			if not t.airborne then
 				t.airborne = true

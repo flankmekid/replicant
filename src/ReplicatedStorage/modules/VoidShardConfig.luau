@@ -32,7 +32,7 @@ VoidShardConfig.Items = {
 	{
 		Id = "FateSpin",
 		Name = "Fate Spin",
-		Description = "One more roll at your race.",
+		Description = "Re-spin your race lineage.",
 		Cost = 15,
 		Kind = "Utility",
 		Shop = "Spire",
@@ -40,7 +40,7 @@ VoidShardConfig.Items = {
 	{
 		Id = "MasteryTome",
 		Name = "Mastery Tome",
-		Description = "1,000 XP for the weapon family in your hands.",
+		Description = "Gives 1,000 XP to the weapon in your hands.",
 		Cost = 20,
 		Kind = "Utility",
 		Shop = "Spire",
@@ -48,7 +48,7 @@ VoidShardConfig.Items = {
 	{
 		Id = "VoidDraught",
 		Name = "Void Draught",
-		Description = "Mends 35% of your health over 6 seconds. Once a minute.",
+		Description = "Heals 35% health over 6 seconds. 1 minute cooldown.",
 		Cost = 8,
 		Kind = "Consumable",
 		Shop = "Spire",
@@ -64,7 +64,7 @@ VoidShardConfig.Items = {
 	{
 		Id = "RiftLure",
 		Name = "Rift Lure",
-		Description = "Use it at a rift site to tear a rift open there.",
+		Description = "Use it at a rift site to force a Void Rift open.",
 		Cost = 60,
 		Kind = "Consumable",
 		Shop = "Merchant",
@@ -72,7 +72,7 @@ VoidShardConfig.Items = {
 	{
 		Id = "Voidtouched",
 		Name = "Voidtouched",
-		Description = "Armor. More health and damage, the same defense.",
+		Description = "Armor. Boosts health and weapon damage without lowering defense.",
 		Cost = 60,
 		Kind = "Armor",
 		Shop = "Merchant",
@@ -81,7 +81,7 @@ VoidShardConfig.Items = {
 	{
 		Id = "Riftwalker",
 		Name = "Riftwalker",
-		Description = "Armor. More health and damage, a little less defense.",
+		Description = "Armor. High health and damage, with slightly less defense.",
 		Cost = 150,
 		Kind = "Armor",
 		Shop = "Merchant",
@@ -90,7 +90,7 @@ VoidShardConfig.Items = {
 	{
 		Id = "HollowSovereign",
 		Name = "Hollow Sovereign",
-		Description = "Armor. Much more health and damage, less defense.",
+		Description = "Armor. Massive health and damage boost, but sacrifices defense.",
 		Cost = 350,
 		Kind = "Armor",
 		Shop = "Merchant",

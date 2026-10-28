@@ -83,6 +83,32 @@ function QuestManager.AssignQuest(player, questId)
 		return
 	end
 
+	if questDef.RequiredRace then
+		local stats = player:FindFirstChild("PlayerStats")
+		local raceVal = stats and stats:FindFirstChild("Race")
+		if not raceVal or raceVal.Value ~= questDef.RequiredRace then
+			return
+		end
+	end
+
+	if questDef.RequiredWeaponLevel then
+		local stats = player:FindFirstChild("PlayerStats")
+		local weaponData = stats and stats:FindFirstChild("WeaponData")
+		local hasLevel = false
+		if weaponData then
+			for _, wFolder in ipairs(weaponData:GetChildren()) do
+				local lvl = wFolder:FindFirstChild("Level")
+				if lvl and lvl:IsA("IntValue") and lvl.Value >= questDef.RequiredWeaponLevel then
+					hasLevel = true
+					break
+				end
+			end
+		end
+		if not hasLevel then
+			return
+		end
+	end
+
 	if questDef.Prerequisite and not table.find(questData.Completed, questDef.Prerequisite) then
 		return
 	end
@@ -234,6 +260,9 @@ function QuestManager.CompleteQuest(player, questId)
 		if titleManager then
 			titleManager.Grant(player, questDef.TitleReward)
 		end
+	end
+	if questDef.LineageReward then
+		DataManager.UnlockLineage(player, questDef.LineageReward)
 	end
 
 	-- Class quests do not chain through NextQuest. The reconciler opens the next earned

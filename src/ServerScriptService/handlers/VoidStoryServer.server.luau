@@ -214,7 +214,7 @@ StoryBoss.Register({
 	Arena = arenaPoint,
 	Color = violet,
 	RiseTitle = "The Hollow Crown",
-	FallTitle = "Caelis Falls",
+	FallTitle = "The Crown Shatters",
 	BannerStyle = "Void",
 	Music = "rbxassetid://90647256062664", -- CROW'SCLAW, "Excalibur".
 	Dress = function(model)

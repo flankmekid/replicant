@@ -17,6 +17,7 @@ local StatScaling = require(game.ReplicatedStorage.modules.StatScaling)
 local DownedManager = require(ServerScriptService.modules.DownedManager)
 local PartyService = require(ServerScriptService.modules.PartyService)
 local BossClaims = require(ServerScriptService.modules.BossClaims)
+local MobConfig = require(ServerScriptService.ai.MobConfig)
 
 local DamageNumberRemote = game.ReplicatedStorage.remotes:WaitForChild("DamageNumber")
 local CameraShakeRemote = game.ReplicatedStorage.remotes:WaitForChild("CameraShake")
@@ -275,8 +276,20 @@ function module.CalculateDamage(
 	-- An armored target does not flinch, so the hit animation does not cancel their
 	-- swing or cast. They still take the damage.
 	if not targetChar:GetAttribute("HyperArmor") and not allies then
-		local animID = (math.random(1, 100) < 50) and "rbxassetid://96311777205911"
-			or "rbxassetid://111089735892609"
+		local customHit = targetChar:GetAttribute("HitAnim")
+		local mobCfg = MobConfig.Mobs[targetChar.Name]
+		local hitConfig = customHit or (mobCfg and mobCfg.Animations and mobCfg.Animations.Hit)
+		local animID
+		if hitConfig then
+			if type(hitConfig) == "table" then
+				animID = hitConfig[math.random(1, #hitConfig)]
+			else
+				animID = hitConfig
+			end
+		else
+			animID = (math.random(1, 100) < 50) and "rbxassetid://96311777205911"
+				or "rbxassetid://111089735892609"
+		end
 		local anim = Instance.new("Animation")
 		anim.AnimationId = animID
 		local track = targetChar.Humanoid:LoadAnimation(anim)

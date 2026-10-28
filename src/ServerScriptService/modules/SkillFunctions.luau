@@ -2044,6 +2044,29 @@ function module.Messatsu(player)
 					end
 				end
 
+				-- Snap above ground if dipping into the seabed/terrain
+				local groundParams = RaycastParams.new()
+				groundParams.FilterType = Enum.RaycastFilterType.Exclude
+				groundParams.FilterDescendantsInstances = { character, targetChar }
+				local groundCheck = workspace:Raycast(
+					attackerHRP.Position + Vector3.new(0, 2, 0),
+					Vector3.new(0, -15, 0),
+					groundParams
+				)
+				if groundCheck then
+					local safeY = groundCheck.Position.Y + 3
+					if attackerHRP.Position.Y < safeY then
+						attackerHRP.CFrame = CFrame.new(
+							attackerHRP.Position.X,
+							safeY,
+							attackerHRP.Position.Z
+						) * attackerHRP.CFrame.Rotation
+					end
+				end
+
+				-- Anchor the attacker so neither character sinks into the ocean floor during the grab.
+				attackerHRP.Anchored = true
+
 				-- Remember each part's collision, so the throw gives back what the grab took. A
 				-- boss's trappings, such as Caelis's crown shards, must stay without it.
 				local collisions = {}
@@ -2056,8 +2079,9 @@ function module.Messatsu(player)
 					end
 				end
 
-				FallTracker.Reset(humanoid.Parent)
-				humanoid.Parent.HumanoidRootPart.CFrame = character.HumanoidRootPart.CFrame
+				FallTracker.Reset(character)
+				FallTracker.Reset(targetChar)
+				targetHRP.CFrame = attackerHRP.CFrame * CFrame.new(0, 0, -2.5)
 
 				local weld = Instance.new("WeldConstraint")
 				weld.Part0 = character.HumanoidRootPart
@@ -2112,18 +2136,45 @@ function module.Messatsu(player)
 					weld:Destroy()
 					weld = nil
 				end
+				attackerHRP.Anchored = false
 				for part, canCollide in pairs(collisions) do
 					part.CanCollide = canCollide
 				end
+
+				-- Snap target above floor before knockback so they don't clip through terrain
+				local targetGround = workspace:Raycast(
+					targetHRP.Position + Vector3.new(0, 4, 0),
+					Vector3.new(0, -15, 0),
+					groundParams
+				)
+				if targetGround then
+					local safeY = targetGround.Position.Y + 3
+					if targetHRP.Position.Y < safeY then
+						targetHRP.CFrame = CFrame.new(
+							targetHRP.Position.X,
+							safeY,
+							targetHRP.Position.Z
+						) * targetHRP.CFrame.Rotation
+					end
+				end
+				FallTracker.Reset(character)
+				FallTracker.Reset(targetChar)
 
 				humanoid.AutoRotate = true
 				character.Humanoid.AutoRotate = true
 
 				ragdollManager.Ragdoll(targetChar, 2)
 
+				local knockDir = (targetHRP.CFrame.LookVector * Vector3.new(1, 0, 1))
+				if knockDir.Magnitude > 0.05 then
+					knockDir = knockDir.Unit
+				else
+					knockDir = attackerHRP.CFrame.LookVector
+				end
+
 				local BV = Instance.new("BodyVelocity", targetChar.HumanoidRootPart)
-				BV.MaxForce = Vector3.new(25000, 0, 25000)
-				BV.Velocity = targetChar.HumanoidRootPart.CFrame.lookVector * 50
+				BV.MaxForce = Vector3.new(25000, 10000, 25000)
+				BV.Velocity = knockDir * 50 + Vector3.new(0, 5, 0)
 				game.Debris:AddItem(BV, 0.3)
 
 				local highlight = game.ReplicatedStorage.assets.FX.h1:Clone()

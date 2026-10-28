@@ -45,12 +45,28 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
 end)
 
 humanoid.StateChanged:Connect(function(oldState, newState)
+	if newState == Enum.HumanoidStateType.Swimming then
+		isFalling = false
+		return
+	end
+
 	if newState == Enum.HumanoidStateType.Freefall then
+		if humanoid:GetState() == Enum.HumanoidStateType.Swimming then
+			return
+		end
 		isFalling = true
 		fallStartY = rootPart.Position.Y
 	elseif newState == Enum.HumanoidStateType.Landed then
 		if isFalling then
 			isFalling = false
+
+			if
+				humanoid:GetState() == Enum.HumanoidStateType.Swimming
+				or humanoid.FloorMaterial == Enum.Material.Water
+			then
+				return
+			end
+
 			local originalFOV = camera.FieldOfView
 			local landY = rootPart.Position.Y
 			local fallDistance = fallStartY - landY

@@ -52,6 +52,22 @@ TitleManager.Titles = {
 		Description = "Make the Oni yield in the Trial of the Mara.",
 		Aura = true,
 	},
+	["the Skybreaker"] = {
+		Liturgy = 0,
+		Description = "Best Aelana atop the peak and awaken the Aegir lineage.",
+	},
+	["the True Ancestor"] = {
+		Liturgy = 0,
+		Description = "Survive Arcueid's trial and awaken the Ancestor lineage.",
+	},
+	["the Abyssal"] = {
+		Liturgy = 0,
+		Description = "Defeat THE PRIMAL MAW and awaken the Maw lineage.",
+	},
+	["the All-Seeing"] = {
+		Liturgy = 0,
+		Description = "Pass the Blind Kensei's trial and awaken the Seer lineage.",
+	},
 	["the Archivist"] = { Liturgy = 1000, Description = "Read every lore entry in the world." },
 
 	-- Developer titles, granted by UserId.

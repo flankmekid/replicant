@@ -209,17 +209,66 @@ local function loadAnimations(animator, animData)
 			for subKey, id in pairs(value) do
 				local anim = Instance.new("Animation")
 				anim.AnimationId = id
-				result[key][subKey] = animator:LoadAnimation(anim)
+				local track = animator:LoadAnimation(anim)
+				if tostring(key):lower():find("idle") or tostring(subKey):lower():find("idle") then
+					track.Looped = true
+					track.Priority = Enum.AnimationPriority.Action
+				elseif
+					tostring(key):lower():find("walk") or tostring(subKey):lower():find("walk")
+				then
+					track.Looped = true
+				elseif
+					tostring(key):lower():find("parried")
+					or tostring(subKey):lower():find("parried")
+					or tostring(key):lower():find("hit")
+					or tostring(subKey):lower():find("hit")
+				then
+					track.Priority = Enum.AnimationPriority.Action4
+				end
+				result[key][subKey] = track
 				anim:Destroy()
 			end
 		else
 			local anim = Instance.new("Animation")
 			anim.AnimationId = value
-			result[key] = animator:LoadAnimation(anim)
+			local track = animator:LoadAnimation(anim)
+			if tostring(key):lower():find("idle") then
+				track.Looped = true
+				track.Priority = Enum.AnimationPriority.Action
+			elseif tostring(key):lower():find("walk") then
+				track.Looped = true
+			elseif tostring(key):lower():find("parried") or tostring(key):lower():find("hit") then
+				track.Priority = Enum.AnimationPriority.Action4
+			end
+			result[key] = track
 			anim:Destroy()
 		end
 	end
 	return result
+end
+
+-- Resumes the boss's idle stance if no action, attack, or walk animation is active.
+-- Keeps Motor6D-rigged weapons in their animated idle pose rather than dropping to the
+-- un-animated joint rest position.
+local function resumeIdleIfNeeded(boss)
+	if not isAlive(boss.Model) or not boss.Animations or not boss.Animations.Idle then
+		return
+	end
+	if boss.Animations.Idle.IsPlaying then
+		return
+	end
+	if not boss.Animator then
+		return
+	end
+	for _, track in ipairs(boss.Animator:GetPlayingAnimationTracks()) do
+		if track ~= boss.Animations.Idle and track.IsPlaying then
+			return
+		end
+	end
+	if boss.LastAnim == boss.Animations.Idle then
+		boss.LastAnim = nil
+	end
+	boss.Animations.Idle:Play(0.1)
 end
 
 -- Starts one of the boss's animations and stops every other one it is playing, so a new
@@ -238,6 +287,41 @@ local function playAnim(boss, track, fadeTime, weight, speed)
 	-- The AnimationPlayed handler in Spawn skips the track started here.
 	boss.LastAnim = track
 	track:Play(fade, weight or 1, speed or 1)
+	if track ~= boss.Animations.Idle and not track.Looped then
+		track.Stopped:Once(function()
+			task.defer(function()
+				resumeIdleIfNeeded(boss)
+			end)
+		end)
+	end
+end
+
+-- Retrieves the parried animation track for the boss, using the configured Parried
+-- animation if defined, or falling back to the default stun animation.
+local function getParriedTrack(boss)
+	local p = boss.Animations and boss.Animations.Parried
+	if p then
+		if type(p) == "table" then
+			if #p > 0 then
+				return p[math.random(1, #p)]
+			end
+		else
+			return p
+		end
+	end
+	if boss.DefaultParriedTrack then
+		return boss.DefaultParriedTrack
+	end
+	local stunAnimId = boss.Model.Humanoid.RigType == Enum.HumanoidRigType.R6
+			and "rbxassetid://10700696839"
+		or "rbxassetid://71380271624004"
+	local a = Instance.new("Animation")
+	a.AnimationId = stunAnimId
+	local track = (boss.Animator and boss.Animator:LoadAnimation(a))
+		or boss.Model.Humanoid:LoadAnimation(a)
+	a:Destroy()
+	boss.DefaultParriedTrack = track
+	return track
 end
 
 local function recordThreat(boss, player, amount)
@@ -641,6 +725,27 @@ local function lungeForward(boss, speed, life)
 	game.Debris:AddItem(bv, life or 0.3)
 end
 
+local function healBoss(boss, amount)
+	if not isAlive(boss.Model) or amount <= 0 then
+		return
+	end
+	local hum = boss.Model:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then
+		return
+	end
+	hum.Health = math.min(hum.MaxHealth, hum.Health + amount)
+	local torso = boss.Model:FindFirstChild("Torso") or boss.Model.PrimaryPart
+	if torso then
+		local light = Instance.new("PointLight")
+		light.Color = Color3.fromRGB(220, 25, 45)
+		light.Brightness = 3
+		light.Range = 10
+		light.Parent = torso
+		TweenService:Create(light, TweenInfo.new(0.45), { Brightness = 0 }):Play()
+		game.Debris:AddItem(light, 0.5)
+	end
+end
+
 local function resolveHit(boss, targetChar, damage, knockback, breaksGuard)
 	if not isAlive(targetChar) then
 		return
@@ -678,13 +783,7 @@ local function resolveHit(boss, targetChar, damage, knockback, breaksGuard)
 		end
 		boss.Model.Humanoid.WalkSpeed = 0
 		do
-			local stunAnimId = boss.Model.Humanoid.RigType == Enum.HumanoidRigType.R6
-					and "rbxassetid://10700696839"
-				or "rbxassetid://71380271624004"
-			local a = Instance.new("Animation")
-			a.AnimationId = stunAnimId
-			local t = boss.Model.Humanoid:LoadAnimation(a)
-			a:Destroy()
+			local t = getParriedTrack(boss)
 			t.Priority = Enum.AnimationPriority.Action4
 			playAnim(boss, t)
 		end
@@ -729,10 +828,10 @@ local function resolveHit(boss, targetChar, damage, knockback, breaksGuard)
 		})
 
 		if verdict.outcome == "GuardBreak" then
-			if verdict.broke then
-				dmgModule.CalculateDamage(boss.Model, targetChar, verdict.chipDamage, 0)
-			else
-				dmgModule.CalculateDamage(boss.Model, targetChar, damage, 0)
+			local dealt = if verdict.broke then verdict.chipDamage else damage
+			dmgModule.CalculateDamage(boss.Model, targetChar, dealt, 0)
+			if boss.Cfg and boss.Cfg.LifestealShare then
+				healBoss(boss, dealt * boss.Cfg.LifestealShare)
 			end
 			boss.BlockPressure = 0
 			if player then
@@ -744,6 +843,9 @@ local function resolveHit(boss, targetChar, damage, knockback, breaksGuard)
 			return "guardbroken"
 		elseif verdict.outcome == "Bypass" then
 			dmgModule.CalculateDamage(boss.Model, targetChar, damage, 0)
+			if boss.Cfg and boss.Cfg.LifestealShare then
+				healBoss(boss, damage * boss.Cfg.LifestealShare)
+			end
 			boss.BlockPressure = 0
 			return "guardbroken"
 		else
@@ -771,6 +873,9 @@ local function resolveHit(boss, targetChar, damage, knockback, breaksGuard)
 	end
 	stateManager.SetStun(targetChar, true, 0.5, 2)
 	dmgModule.CalculateDamage(boss.Model, targetChar, damage, 0)
+	if boss.Cfg and boss.Cfg.LifestealShare then
+		healBoss(boss, damage * boss.Cfg.LifestealShare)
+	end
 	boss.LastSuccessfulHitTime = os.clock()
 	local killTag = boss.Model.Humanoid:FindFirstChild("KillTag")
 	if killTag and player then
@@ -1377,6 +1482,9 @@ local function regenGuard(boss)
 	model:SetAttribute("GuardBar", math.max(0, bar - 8 * updateRate))
 end
 
+-- Forward declaration for Arc's Phase 2 sky cataclysm.
+local bossArcSkyCataclysm
+
 -- Moves the boss into its next phase when its health falls far enough: new numbers, an
 -- aura, and a roar that throws back everyone close.
 local function checkPhase(boss)
@@ -1432,6 +1540,9 @@ local function checkPhase(boss)
 	end
 	if boss.OnPhase then
 		task.spawn(boss.OnPhase, nextPhase)
+	end
+	if nextPhase.ArcSkyCataclysm and bossArcSkyCataclysm then
+		task.spawn(bossArcSkyCataclysm, boss, boss.Cfg)
 	end
 end
 
@@ -1732,6 +1843,1073 @@ local function shacklesTurn(boss, target, cfg, dist)
 	return false
 end
 
+---------------------------------------------------------------------------------------
+-- Lineage Boss Kits: Aelana ("Aelana"), Arcueid ("Arc"), THE PRIMAL MAW ("PrimalMaw"),
+-- and The Blind Kensei ("Kensei").
+---------------------------------------------------------------------------------------
+
+local function dashAfterimage(model: Model)
+	for _, part in ipairs(model:GetChildren()) do
+		if part:IsA("BasePart") and part.Transparency < 1 then
+			local clone = Instance.new("Part")
+			clone.Anchored = true
+			clone.CanCollide = false
+			clone.CanQuery = false
+			clone.CanTouch = false
+			clone.Transparency = 0.2
+			clone.Color = Color3.fromRGB(15, 15, 20)
+			clone.Material = Enum.Material.Neon
+			clone.Size = part.Size
+			clone.CFrame = part.CFrame
+			clone.Parent = workspace
+			local mesh = part:FindFirstChildOfClass("SpecialMesh")
+			if mesh then
+				mesh:Clone().Parent = clone
+			end
+			TweenService:Create(clone, TweenInfo.new(0.5), { Transparency = 1 }):Play()
+			game.Debris:AddItem(clone, 0.55)
+		end
+	end
+end
+
+-- Manifests Aegir DragonWings on the boss's torso during magical attacks and skills,
+-- matching the Aegir Draco Kick wings.
+local function sproutBossWings(boss, duration: number)
+	local torso = boss.Model:FindFirstChild("Torso") or boss.Model.PrimaryPart
+	local wingAsset = ReplicatedStorage.assets.FX:FindFirstChild("aegir")
+		and ReplicatedStorage.assets.FX.aegir:FindFirstChild("DragonWings")
+	if not torso or not wingAsset then
+		return
+	end
+
+	local wing = wingAsset:Clone()
+	wing.CanCollide = false
+	wing.CanQuery = false
+	wing.CanTouch = false
+	wing.Massless = true
+	wing.Parent = boss.Model
+
+	local weld = wing:FindFirstChild("WeldPart")
+	if weld and weld:IsA("JointInstance") then
+		weld.Part0 = wing
+		weld.Part1 = torso
+	else
+		local wc = Instance.new("WeldConstraint")
+		wc.Part0 = torso
+		wc.Part1 = wing
+		wc.Parent = wing
+	end
+
+	local hold = math.max(0.2, duration - 0.4)
+	TweenService:Create(
+		wing,
+		TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ Transparency = 0.35 }
+	):Play()
+
+	task.delay(hold, function()
+		if wing.Parent then
+			TweenService:Create(wing, TweenInfo.new(0.4), { Transparency = 1 }):Play()
+		end
+	end)
+
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(235, 245, 255)
+	light.Brightness = 2.5
+	light.Range = 16
+	light.Parent = torso
+	game.Debris:AddItem(light, duration)
+	game.Debris:AddItem(wing, duration + 0.1)
+end
+
+-- Damages all eligible fighters within radius of a world position.
+local function areaStrike(
+	boss,
+	center: Vector3,
+	radius: number,
+	damage: number,
+	knockback: number,
+	breaksGuard: boolean?
+)
+	for _, player in ipairs(Players:GetPlayers()) do
+		if not BossClaims.Allows(boss.Model, player) then
+			continue
+		end
+		local char = player.Character
+		if not isPlayerTargetable(char) then
+			continue
+		end
+		local seen = ChronoService.LatestRoot(char) or char.PrimaryPart
+		if seen and (seen.Position - center).Magnitude <= radius then
+			task.spawn(resolveWithGrace, boss, char, damage, knockback, breaksGuard or false)
+		end
+	end
+end
+
+-- Exact SkillFunctions.Whirlwind behavior for Aelana, with her Aegir wings unfurled.
+local function bossWhirlwind(boss, target, cfg)
+	boss.WhirlwindCooldown = os.clock() + (cfg.WhirlwindCooldown or 11)
+	local root = boss.Model.PrimaryPart
+	faceTarget(boss, target.PrimaryPart.Position)
+	stateManager.SetState(boss.Model, "CantAnything", true, 2)
+	sproutBossWings(boss, 2.1)
+	if boss.Animations.Whirlwind then
+		playAnim(boss, boss.Animations.Whirlwind, 0.1)
+	end
+	kitSound(boss, ReplicatedStorage.assets.sounds.greatsword.woosh)
+
+	task.delay(0.5, function()
+		if not isAlive(boss.Model) or bossLocked(boss) then
+			return
+		end
+		if isAlive(target) then
+			faceTarget(boss, target.PrimaryPart.Position)
+		end
+		local bv = Instance.new("BodyVelocity")
+		bv.MaxForce = Vector3.new(100000, 100000, 100000)
+		bv.Velocity = (root.CFrame.LookVector * 60) + Vector3.new(0, 50, 0)
+		bv.Parent = root
+		game.Debris:AddItem(bv, 0.4)
+		dashAfterimage(boss.Model)
+		task.delay(0.5, function()
+			if isAlive(boss.Model) then
+				dashAfterimage(boss.Model)
+			end
+		end)
+	end)
+
+	task.wait(1.6)
+	if not isAlive(boss.Model) or bossLocked(boss) then
+		return
+	end
+	kitSound(boss, ReplicatedStorage.assets.sounds.greatsword.GroundImpact)
+	local slamPos = (root.CFrame * CFrame.new(0, 0, -4)).Position
+	local slamPart = Instance.new("Part")
+	slamPart.Anchored = true
+	slamPart.CanCollide = false
+	slamPart.CanQuery = false
+	slamPart.Transparency = 1
+	slamPart.Position = Vector3.new(slamPos.X, getFloorY(root), slamPos.Z)
+	slamPart.Parent = workspace
+	local groundSlam = ReplicatedStorage.assets.FX.groundSlam.Attachment:Clone()
+	groundSlam.Parent = slamPart
+	for _, eff in ipairs(groundSlam:GetChildren()) do
+		if eff:IsA("ParticleEmitter") then
+			eff:Emit(eff:GetAttribute("EmitCount") or 12)
+		end
+	end
+	game.Debris:AddItem(slamPart, 2.5)
+	areaStrike(boss, slamPos, 10, cfg.WhirlwindDamage or 30, 18, false)
+	task.wait(0.25)
+end
+
+local function bossDracoKick(boss, target, cfg)
+	boss.DracoKickCooldown = os.clock() + (cfg.DracoKickCooldown or 9)
+	local root = boss.Model.PrimaryPart
+	faceTarget(boss, target.PrimaryPart.Position)
+	stateManager.SetState(boss.Model, "CantAnything", true, 1.3)
+	sproutBossWings(boss, 1.8)
+	if boss.Animations.DracoKick then
+		playAnim(boss, boss.Animations.DracoKick, 0.08)
+	end
+	kitSound(boss, ReplicatedStorage.assets.sounds.magic.Fire)
+	lungeForward(boss, 45, 0.3)
+	task.wait(0.45)
+	if not isAlive(boss.Model) or bossLocked(boss) then
+		return
+	end
+	local burstPos = (root.CFrame * CFrame.new(0, 0, -5)).Position
+	local explosion = ReplicatedStorage.assets.FX.skills.ExcSkill2:Clone()
+	explosion.CFrame = CFrame.new(burstPos)
+	explosion.Parent = workspace
+	for _, v in ipairs(explosion.Explosion:GetChildren()) do
+		if v:IsA("ParticleEmitter") then
+			v:Emit(v:GetAttribute("EmitCount") or 15)
+		end
+	end
+	game.Debris:AddItem(explosion, 1.2)
+
+	local aegirSlam = ReplicatedStorage.assets.FX.aegir:FindFirstChild("groundSlam")
+	if aegirSlam then
+		local slamEff = aegirSlam:Clone()
+		slamEff.Position = Vector3.new(burstPos.X, getFloorY(root) + 0.2, burstPos.Z)
+		slamEff.Parent = workspace
+		if slamEff:FindFirstChild("floor") then
+			for _, v in ipairs(slamEff.floor:GetChildren()) do
+				if v:IsA("ParticleEmitter") then
+					v:Emit(6)
+				end
+			end
+		end
+		game.Debris:AddItem(slamEff, 2.5)
+	end
+
+	areaStrike(boss, burstPos, 11, cfg.DracoKickDamage or 22, 22, false)
+	task.wait(0.35)
+end
+
+local function bossSkybreaker(boss, target, cfg)
+	boss.SkybreakerCooldown = os.clock() + (cfg.SkybreakerCooldown or 15)
+	local root = boss.Model.PrimaryPart
+	faceTarget(boss, target.PrimaryPart.Position)
+	stateManager.SetState(boss.Model, "CantAnything", true, 1.7)
+	sproutBossWings(boss, 2.2)
+	if boss.Animations.Skybreaker then
+		playAnim(boss, boss.Animations.Skybreaker, 0.08)
+	end
+	kitSound(boss, ReplicatedStorage.assets.sounds.magic.excUlt.Shining)
+
+	-- Rise into the air with white light, then crash down onto the target's position.
+	local riseBv = Instance.new("BodyVelocity")
+	riseBv.MaxForce = Vector3.new(80000, 100000, 80000)
+	local toward = (target.PrimaryPart.Position - root.Position) * Vector3.new(1, 0, 1)
+	local dir = if toward.Magnitude > 0.1 then toward.Unit else root.CFrame.LookVector
+	riseBv.Velocity = dir * 35 + Vector3.new(0, 52, 0)
+	riseBv.Parent = root
+	game.Debris:AddItem(riseBv, 0.45)
+
+	task.wait(0.95)
+	if not isAlive(boss.Model) or bossLocked(boss) then
+		return
+	end
+	local diveTarget = if isAlive(target) then target.PrimaryPart.Position else root.Position
+	local floorY = getFloorY(root)
+	local landSpot = Vector3.new(diveTarget.X, floorY + 3, diveTarget.Z)
+	FallTracker.Reset(boss.Model)
+	boss.Model:PivotTo(CFrame.lookAt(landSpot, landSpot + dir))
+	kitSound(boss, ReplicatedStorage.assets.sounds.greatsword.GroundImpact)
+
+	local aegirSlam = ReplicatedStorage.assets.FX.aegir:FindFirstChild("groundSlam")
+	if aegirSlam then
+		local slamEff = aegirSlam:Clone()
+		slamEff.Position = Vector3.new(landSpot.X, floorY + 0.2, landSpot.Z)
+		slamEff.Parent = workspace
+		if slamEff:FindFirstChild("floor") then
+			for _, v in ipairs(slamEff.floor:GetChildren()) do
+				if v:IsA("ParticleEmitter") then
+					v:Emit(10)
+				end
+			end
+		end
+		game.Debris:AddItem(slamEff, 3)
+	end
+
+	-- White magic pillar on impact.
+	local pillar = Instance.new("Part")
+	pillar.Anchored = true
+	pillar.CanCollide = false
+	pillar.CanQuery = false
+	pillar.Shape = Enum.PartType.Cylinder
+	pillar.Material = Enum.Material.Neon
+	pillar.Color = Color3.fromRGB(240, 248, 255)
+	pillar.Transparency = 0.2
+	pillar.Size = Vector3.new(36, 16, 16)
+	pillar.CFrame = CFrame.new(landSpot.X, floorY + 18, landSpot.Z)
+		* CFrame.Angles(0, 0, math.rad(90))
+	pillar.Parent = workspace
+	TweenService:Create(pillar, TweenInfo.new(0.55), {
+		Transparency = 1,
+		Size = Vector3.new(36, 24, 24),
+	}):Play()
+	game.Debris:AddItem(pillar, 0.6)
+
+	areaStrike(boss, landSpot, 14, cfg.SkybreakerDamage or 36, 25, true)
+	task.wait(0.35)
+end
+
+local function bossWhiteMagic(boss, target, cfg)
+	boss.WhiteMagicCooldown = os.clock() + (cfg.WhiteMagicCooldown or 7)
+	local root = boss.Model.PrimaryPart
+	faceTarget(boss, target.PrimaryPart.Position)
+	stateManager.SetState(boss.Model, "CantAnything", true, 1.1)
+	sproutBossWings(boss, 1.5)
+	if boss.Animations.WhiteMagic then
+		playAnim(boss, boss.Animations.WhiteMagic, 0.1)
+	end
+	kitSound(boss, ReplicatedStorage.assets.sounds.magic.excUlt.Rise)
+
+	local castCFrame = root.CFrame * CFrame.new(0, 0, -6)
+	local hover = ReplicatedStorage.assets.FX.skills.magicHover:Clone()
+	hover.CFrame = castCFrame
+	hover.Parent = workspace
+	game.Debris:AddItem(hover, 0.9)
+
+	task.wait(0.55)
+	if not isAlive(boss.Model) or bossLocked(boss) or not isAlive(target) then
+		return
+	end
+	faceTarget(boss, target.PrimaryPart.Position)
+	kitSound(boss, ReplicatedStorage.assets.sounds.magic.Fire)
+
+	local aim = (target.PrimaryPart.Position - root.Position) * Vector3.new(1, 0, 1)
+	local dir = if aim.Magnitude > 0.1 then aim.Unit else root.CFrame.LookVector
+	local length = 38
+	local beam = Instance.new("Part")
+	beam.Anchored = true
+	beam.CanCollide = false
+	beam.CanQuery = false
+	beam.Material = Enum.Material.Neon
+	beam.Color = Color3.fromRGB(245, 250, 255)
+	beam.Transparency = 0.15
+	beam.Size = Vector3.new(6, 4, length)
+	beam.CFrame = CFrame.lookAt(root.Position + dir * (length / 2), root.Position + dir * length)
+	beam.Parent = workspace
+	TweenService:Create(beam, TweenInfo.new(0.45), { Transparency = 1 }):Play()
+	game.Debris:AddItem(beam, 0.5)
+
+	local right = Vector3.new(dir.Z, 0, -dir.X)
+	for _, player in ipairs(Players:GetPlayers()) do
+		if not BossClaims.Allows(boss.Model, player) then
+			continue
+		end
+		local char = player.Character
+		if not isPlayerTargetable(char) then
+			continue
+		end
+		local delta = (char.PrimaryPart.Position - root.Position) * Vector3.new(1, 0, 1)
+		local along = dir:Dot(delta)
+		local side = math.abs(right:Dot(delta))
+		if along >= 0 and along <= length and side <= 4.5 then
+			task.spawn(resolveWithGrace, boss, char, cfg.WhiteMagicDamage or 20, 16, false)
+		end
+	end
+	task.wait(0.25)
+end
+
+local function aelanaTurn(boss, target, cfg, dist): boolean
+	local now = os.clock()
+	if dist > cfg.AttackRange + 2 then
+		if dist <= (cfg.WhirlwindRange or 38) and now >= (boss.WhirlwindCooldown or 0) then
+			bossWhirlwind(boss, target, cfg)
+			return true
+		end
+		if dist <= (cfg.WhiteMagicRange or 55) and now >= (boss.WhiteMagicCooldown or 0) then
+			bossWhiteMagic(boss, target, cfg)
+			return true
+		end
+		if dist <= 28 and now >= (boss.SkybreakerCooldown or 0) then
+			bossSkybreaker(boss, target, cfg)
+			return true
+		end
+		return false
+	end
+	if now >= (boss.DracoKickCooldown or 0) and math.random() < 0.45 then
+		bossDracoKick(boss, target, cfg)
+		return true
+	end
+	if now >= (boss.SkybreakerCooldown or 0) and math.random() < 0.35 then
+		bossSkybreaker(boss, target, cfg)
+		return true
+	end
+	if now >= (boss.WhirlwindCooldown or 0) and math.random() < 0.35 then
+		bossWhirlwind(boss, target, cfg)
+		return true
+	end
+	return false
+end
+
+-- Spawns one crimson comet / blood beam protruding from the ground at a position after a
+-- brief crimson warning circle. Used in Arc's Phase 2 transition and Phase 2 combat.
+local function spawnGroundBloodBeam(
+	boss,
+	groundPos: Vector3,
+	damage: number,
+	radius: number,
+	warnTime: number
+)
+	local sigil = Instance.new("Part")
+	sigil.Anchored = true
+	sigil.CanCollide = false
+	sigil.CanQuery = false
+	sigil.CanTouch = false
+	sigil.Shape = Enum.PartType.Cylinder
+	sigil.Material = Enum.Material.Neon
+	sigil.Color = Color3.fromRGB(200, 20, 40)
+	sigil.Transparency = 0.35
+	sigil.Size = Vector3.new(0.25, radius * 2, radius * 2)
+	sigil.CFrame = CFrame.new(groundPos + Vector3.new(0, 0.15, 0))
+		* CFrame.Angles(0, 0, math.rad(90))
+	sigil.Parent = workspace
+
+	TweenService:Create(sigil, TweenInfo.new(warnTime, Enum.EasingStyle.Sine), {
+		Transparency = 0.05,
+		Color = Color3.fromRGB(255, 55, 75),
+	}):Play()
+
+	task.delay(warnTime, function()
+		if sigil.Parent then
+			sigil:Destroy()
+		end
+		if not isAlive(boss.Model) then
+			return
+		end
+		-- Falling crimson comet streak that meets the ground-erupting blood pillar.
+		local pillarHeight = 52
+		local beam = Instance.new("Part")
+		beam.Anchored = true
+		beam.CanCollide = false
+		beam.CanQuery = false
+		beam.CanTouch = false
+		beam.Shape = Enum.PartType.Cylinder
+		beam.Material = Enum.Material.Neon
+		beam.Color = Color3.fromRGB(220, 18, 42)
+		beam.Transparency = 0.1
+		beam.Size = Vector3.new(pillarHeight, radius * 1.9, radius * 1.9)
+		beam.CFrame = CFrame.new(groundPos + Vector3.new(0, pillarHeight / 2, 0))
+			* CFrame.Angles(0, 0, math.rad(90))
+		beam.Parent = workspace
+
+		local light = Instance.new("PointLight")
+		light.Color = Color3.fromRGB(255, 35, 55)
+		light.Brightness = 3
+		light.Range = radius * 3
+		light.Parent = beam
+
+		playAt(beam, ReplicatedStorage.assets.sounds.magic:FindFirstChild("Explosion"))
+
+		TweenService:Create(beam, TweenInfo.new(0.45, Enum.EasingStyle.Quad), {
+			Transparency = 1,
+			Size = Vector3.new(pillarHeight, radius * 2.5, radius * 2.5),
+		}):Play()
+		game.Debris:AddItem(beam, 0.5)
+
+		areaStrike(boss, groundPos, radius + 1.5, damage, 18, false)
+	end)
+end
+
+-- Arc's Phase 2 transition: she rises high into the sky above the arena while waves of
+-- crimson comets and ground-erupting blood beams tear across the ground below.
+bossArcSkyCataclysm = function(boss, cfg)
+	if not isAlive(boss.Model) then
+		return
+	end
+	local root = boss.Model.PrimaryPart
+	local floorY = getFloorY(root)
+	local center = Vector3.new(boss.SpawnCFrame.Position.X, floorY, boss.SpawnCFrame.Position.Z)
+
+	boss.IsAttacking = true
+	stateManager.SetState(boss.Model, "CantAnything", true, 5.2)
+	local shield = Instance.new("ForceField")
+	shield.Visible = false
+	shield.Parent = boss.Model
+	game.Debris:AddItem(shield, 4.8)
+
+	local bp = Instance.new("BodyPosition")
+	bp.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+	bp.P = 15000
+	bp.D = 800
+	bp.Position = center + Vector3.new(0, 28, 0)
+	bp.Parent = root
+	game.Debris:AddItem(bp, 4.5)
+
+	-- Crimson Moon sphere around her in the sky.
+	local moon = Instance.new("Part")
+	moon.Anchored = true
+	moon.CanCollide = false
+	moon.CanQuery = false
+	moon.Shape = Enum.PartType.Ball
+	moon.Material = Enum.Material.Neon
+	moon.Color = Color3.fromRGB(210, 15, 38)
+	moon.Transparency = 0.45
+	moon.Size = Vector3.new(12, 12, 12)
+	moon.Position = center + Vector3.new(0, 28, 0)
+	moon.Parent = workspace
+	game.Debris:AddItem(moon, 4.5)
+
+	kitSound(boss, ReplicatedStorage.assets.sounds:FindFirstChild("DANGER"))
+
+	-- 4 waves of crimson ground-erupting beams across the arena and under the players.
+	for _ = 1, 4 do
+		if not isAlive(boss.Model) then
+			break
+		end
+		if boss.Animations.BloodCast then
+			playAnim(boss, boss.Animations.BloodCast, 0.08)
+		end
+		-- Aim one beam at each fighter's feet, plus 5 random spots across the arena.
+		for _, player in ipairs(Players:GetPlayers()) do
+			if BossClaims.Allows(boss.Model, player) and player.Character then
+				local pRoot = player.Character:FindFirstChild("HumanoidRootPart")
+				if pRoot then
+					local spot = Vector3.new(pRoot.Position.X, floorY, pRoot.Position.Z)
+					spawnGroundBloodBeam(boss, spot, cfg.GroundBeamDamage or 26, 6.5, 0.85)
+				end
+			end
+		end
+		for _ = 1, 5 do
+			local angle = math.random() * math.pi * 2
+			local r = math.random(6, 38)
+			local spot = center + Vector3.new(math.cos(angle) * r, 0, math.sin(angle) * r)
+			spawnGroundBloodBeam(boss, spot, cfg.GroundBeamDamage or 26, 6.5, 0.85)
+		end
+		task.wait(1.0)
+	end
+
+	if bp.Parent then
+		bp:Destroy()
+	end
+	if moon.Parent then
+		moon:Destroy()
+	end
+	if isAlive(boss.Model) then
+		FallTracker.Reset(boss.Model)
+		local landPos = center + Vector3.new(0, 3, 0)
+		boss.Model:PivotTo(CFrame.new(landPos))
+		spawnGroundBloodBeam(boss, center, (cfg.GroundBeamDamage or 26) + 8, 12, 0.45)
+	end
+	task.wait(0.4)
+	boss.IsAttacking = false
+end
+
+local function bossGroundBeamBarrage(boss, target, cfg)
+	boss.GroundBeamCooldown = os.clock() + (cfg.GroundBeamCooldown or 6.5)
+	local root = boss.Model.PrimaryPart
+	local floorY = getFloorY(root)
+	faceTarget(boss, target.PrimaryPart.Position)
+	stateManager.SetState(boss.Model, "CantAnything", true, 0.75)
+	if boss.Animations.BloodCast then
+		playAnim(boss, boss.Animations.BloodCast, 0.08)
+	end
+	kitSound(boss, ReplicatedStorage.assets.sounds.magic.Fire)
+
+	local count = cfg.GroundBeamCount or 5
+	for i = 1, count do
+		local spot
+		if i == 1 and isAlive(target) then
+			spot = Vector3.new(target.PrimaryPart.Position.X, floorY, target.PrimaryPart.Position.Z)
+		else
+			local base = if isAlive(target) then target.PrimaryPart.Position else root.Position
+			local angle = (i / count) * math.pi * 2 + math.random() * 0.5
+			local dist = math.random(7, 22)
+			spot = Vector3.new(
+				base.X + math.cos(angle) * dist,
+				floorY,
+				base.Z + math.sin(angle) * dist
+			)
+		end
+		spawnGroundBloodBeam(boss, spot, cfg.GroundBeamDamage or 26, 6, 0.8)
+	end
+	task.wait(0.55)
+end
+
+local function bossCrimsonRay(boss, target, cfg)
+	boss.CrimsonRayCooldown = os.clock() + (cfg.CrimsonRayCooldown or 10)
+	local root = boss.Model.PrimaryPart
+	faceTarget(boss, target.PrimaryPart.Position)
+	stateManager.SetState(boss.Model, "CantAnything", true, 1.1)
+	if boss.Animations.CrimsonRay then
+		playAnim(boss, boss.Animations.CrimsonRay, 0.08)
+	end
+	kitSound(boss, ReplicatedStorage.assets.sounds.magic.Fire)
+
+	task.wait(0.45)
+	if not isAlive(boss.Model) or bossLocked(boss) or not isAlive(target) then
+		return
+	end
+	faceTarget(boss, target.PrimaryPart.Position)
+	local aim = (target.PrimaryPart.Position - root.Position) * Vector3.new(1, 0, 1)
+	local dir = if aim.Magnitude > 0.1 then aim.Unit else root.CFrame.LookVector
+	local length = cfg.CrimsonRayRange or 55
+
+	local rayPart = Instance.new("Part")
+	rayPart.Anchored = true
+	rayPart.CanCollide = false
+	rayPart.CanQuery = false
+	rayPart.Shape = Enum.PartType.Cylinder
+	rayPart.Material = Enum.Material.Neon
+	rayPart.Color = Color3.fromRGB(220, 18, 42)
+	rayPart.Transparency = 0.1
+	rayPart.Size = Vector3.new(length, 4.5, 4.5)
+	local mid = root.Position + dir * (length / 2)
+	rayPart.CFrame = CFrame.lookAt(mid, mid + dir) * CFrame.Angles(0, math.rad(90), 0)
+	rayPart.Parent = workspace
+	TweenService:Create(rayPart, TweenInfo.new(0.45), {
+		Transparency = 1,
+		Size = Vector3.new(length, 7, 7),
+	}):Play()
+	game.Debris:AddItem(rayPart, 0.5)
+
+	kitSound(boss, ReplicatedStorage.assets.sounds.magic.Explosion)
+	local right = Vector3.new(dir.Z, 0, -dir.X)
+	for _, player in ipairs(Players:GetPlayers()) do
+		if not BossClaims.Allows(boss.Model, player) then
+			continue
+		end
+		local char = player.Character
+		if not isPlayerTargetable(char) then
+			continue
+		end
+		local delta = (char.PrimaryPart.Position - root.Position) * Vector3.new(1, 0, 1)
+		local along = dir:Dot(delta)
+		local side = math.abs(right:Dot(delta))
+		if along >= 0 and along <= length and side <= 4.5 then
+			task.spawn(resolveWithGrace, boss, char, cfg.CrimsonRayDamage or 32, 20, false)
+		end
+	end
+	task.wait(0.35)
+end
+
+local function bossVampireDrain(boss, target, cfg)
+	boss.VampireDrainCooldown = os.clock() + (cfg.VampireDrainCooldown or 11)
+	faceTarget(boss, target.PrimaryPart.Position)
+	stateManager.SetState(boss.Model, "CantAnything", true, 1.2)
+	if boss.Animations.VampireDrain then
+		playAnim(boss, boss.Animations.VampireDrain, 0.08)
+	end
+	kitSound(
+		boss,
+		ReplicatedStorage.assets.sounds:FindFirstChild("Drain")
+			or ReplicatedStorage.assets.sounds.OniDash
+	)
+	lungeForward(boss, 52, 0.3)
+	task.wait(0.3)
+	if not isAlive(boss.Model) or bossLocked(boss) then
+		return
+	end
+	local res = meleeWindow(boss, cfg.VampireDrainDamage or 26, 14, true)
+	if res == "hit" or res == "guardbroken" then
+		if boss.Animations.VampireGrab then
+			playAnim(boss, boss.Animations.VampireGrab, 0.05)
+		end
+		healBoss(boss, (cfg.VampireDrainDamage or 26) * 0.8)
+		local bloodHit = ReplicatedStorage.assets.FX:FindFirstChild("BloodHitEff")
+		if bloodHit and bloodHit:FindFirstChild("Attachment") then
+			local b = bloodHit.Attachment:Clone()
+			b.Parent = target.PrimaryPart or target:FindFirstChild("Torso")
+			for _, emitter in ipairs(b:GetChildren()) do
+				if emitter:IsA("ParticleEmitter") then
+					emitter:Emit(12)
+				end
+			end
+			game.Debris:AddItem(b, 1.5)
+		end
+	end
+	task.wait(0.3)
+end
+
+local function bossBloodOrbs(boss, target, cfg)
+	boss.BloodOrbCooldown = os.clock() + (cfg.BloodOrbCooldown or 6)
+	local root = boss.Model.PrimaryPart
+	faceTarget(boss, target.PrimaryPart.Position)
+	stateManager.SetState(boss.Model, "CantAnything", true, 0.65)
+	if boss.Animations.BloodCast then
+		playAnim(boss, boss.Animations.BloodCast, 0.08)
+	end
+	kitSound(boss, ReplicatedStorage.assets.sounds.magic.Fire)
+	task.wait(0.35)
+	if not isAlive(boss.Model) or bossLocked(boss) or not isAlive(target) then
+		return
+	end
+
+	local baseAim = (target.PrimaryPart.Position - root.Position) * Vector3.new(1, 0, 1)
+	local forward = if baseAim.Magnitude > 0.1 then baseAim.Unit else root.CFrame.LookVector
+	for _, angleDeg in ipairs({ -14, 0, 14 }) do
+		local dir = CFrame.Angles(0, math.rad(angleDeg), 0):VectorToWorldSpace(forward)
+		local orb = Instance.new("Part")
+		orb.Shape = Enum.PartType.Ball
+		orb.Material = Enum.Material.Neon
+		orb.Color = Color3.fromRGB(215, 18, 40)
+		orb.Size = Vector3.new(2.4, 2.4, 2.4)
+		orb.CanCollide = false
+		orb.CanQuery = false
+		orb.CFrame = CFrame.new(root.Position + dir * 3)
+		orb.Parent = workspace
+		local bv = Instance.new("BodyVelocity")
+		bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+		bv.Velocity = dir * 78
+		bv.Parent = orb
+		game.Debris:AddItem(orb, 2.2)
+
+		local hitbox, ok = HitbloxClass.new({
+			SizeOrPart = 5,
+			SpatialOption = "InRadius",
+			DebounceTime = 1,
+			Blacklist = { boss.Model },
+		})
+		if ok and hitbox then
+			hitbox:WeldTo(orb)
+			local spent = false
+			hitbox.HitSomeone:Connect(function(hitCharsTable)
+				for _, hit in pairs(hitCharsTable) do
+					if spent or not isAlive(hit) or not Players:GetPlayerFromCharacter(hit) then
+						continue
+					end
+					spent = true
+					task.spawn(resolveWithGrace, boss, hit, cfg.BloodOrbDamage or 18, 12, false)
+					hitbox:Destroy()
+					orb:Destroy()
+					return
+				end
+			end)
+			hitbox:Start()
+			task.delay(2.2, function()
+				if not spent then
+					hitbox:Destroy()
+				end
+			end)
+		end
+	end
+end
+
+local function arcTurn(boss, target, cfg, dist): boolean
+	local now = os.clock()
+	if cfg.GroundBeamsActive and now >= (boss.GroundBeamCooldown or 0) then
+		bossGroundBeamBarrage(boss, target, cfg)
+		return true
+	end
+	if dist > cfg.AttackRange + 2 then
+		if dist <= (cfg.CrimsonRayRange or 55) and now >= (boss.CrimsonRayCooldown or 0) then
+			bossCrimsonRay(boss, target, cfg)
+			return true
+		end
+		if dist <= (cfg.BloodOrbRange or 60) and now >= (boss.BloodOrbCooldown or 0) then
+			bossBloodOrbs(boss, target, cfg)
+			return true
+		end
+		if dist <= 22 and now >= (boss.VampireDrainCooldown or 0) then
+			bossVampireDrain(boss, target, cfg)
+			return true
+		end
+		return false
+	end
+	if now >= (boss.VampireDrainCooldown or 0) and math.random() < 0.45 then
+		bossVampireDrain(boss, target, cfg)
+		return true
+	end
+	if now >= (boss.CrimsonRayCooldown or 0) and math.random() < 0.35 then
+		bossCrimsonRay(boss, target, cfg)
+		return true
+	end
+	return false
+end
+
+local function bossVoidCrunch(boss, target, cfg)
+	boss.VoidCrunchCooldown = os.clock() + (cfg.VoidCrunchCooldown or 9)
+	local root = boss.Model.PrimaryPart
+	faceTarget(boss, target.PrimaryPart.Position)
+	stateManager.SetState(boss.Model, "CantAnything", true, 0.85)
+	if boss.Animations.VoidCrunch then
+		playAnim(boss, boss.Animations.VoidCrunch, 0.08)
+	end
+	kitSound(boss, ReplicatedStorage.assets.sounds:FindFirstChild("DANGER"))
+	local mawVFX = ReplicatedStorage.assets.FX.skills.MawSkill:FindFirstChild("MIDDLE")
+	if mawVFX then
+		local clone = mawVFX:Clone()
+		clone.Parent = root
+		game.Debris:AddItem(clone, 0.6)
+	end
+	kitSound(boss, ReplicatedStorage.assets.sounds.skills.Bite)
+	lungeForward(boss, 38, 0.25)
+	task.wait(0.32)
+	if not isAlive(boss.Model) or bossLocked(boss) then
+		return
+	end
+	local res = meleeWindow(boss, cfg.VoidCrunchDamage or 26, 12, true)
+	if res == "hit" or res == "guardbroken" then
+		healBoss(boss, boss.Model.Humanoid.MaxHealth * 0.04)
+	end
+	task.wait(0.25)
+end
+
+local function bossAbyssalDownslam(boss, target, cfg)
+	boss.AbyssalDownslamCooldown = os.clock() + (cfg.AbyssalDownslamCooldown or 13)
+	local root = boss.Model.PrimaryPart
+	faceTarget(boss, target.PrimaryPart.Position)
+	stateManager.SetState(boss.Model, "CantAnything", true, 1.35)
+	if boss.Animations.AbyssalDownslam then
+		playAnim(boss, boss.Animations.AbyssalDownslam, 0.08)
+	end
+	kitSound(boss, ReplicatedStorage.assets.sounds:FindFirstChild("DANGER"))
+	local mawVFX = ReplicatedStorage.assets.FX.skills.MawSkill:FindFirstChild("MIDDLE")
+	if mawVFX then
+		local clone = mawVFX:Clone()
+		clone.Parent = root
+		game.Debris:AddItem(clone, 0.6)
+	end
+	kitSound(boss, ReplicatedStorage.assets.sounds.skills.Bite)
+
+	local toward = (target.PrimaryPart.Position - root.Position) * Vector3.new(1, 0, 1)
+	local dir = if toward.Magnitude > 0.1 then toward.Unit else root.CFrame.LookVector
+	local bv = Instance.new("BodyVelocity")
+	bv.MaxForce = Vector3.new(80000, 80000, 80000)
+	bv.Velocity = dir * 42 + Vector3.new(0, 34, 0)
+	bv.Parent = root
+	game.Debris:AddItem(bv, 0.35)
+
+	task.wait(0.78)
+	if not isAlive(boss.Model) or bossLocked(boss) then
+		return
+	end
+	kitSound(boss, ReplicatedStorage.assets.sounds.skills.GroundImpact)
+	kitSound(boss, ReplicatedStorage.assets.sounds.skills.GroundSlam)
+	local floorY = getFloorY(root)
+	local slamPos = Vector3.new(root.Position.X, floorY + 0.2, root.Position.Z)
+
+	local ring = Instance.new("Part")
+	ring.Anchored = true
+	ring.CanCollide = false
+	ring.CanQuery = false
+	ring.Shape = Enum.PartType.Cylinder
+	ring.Material = Enum.Material.Neon
+	ring.Color = Color3.fromRGB(145, 55, 235)
+	ring.Transparency = 0.2
+	ring.Size = Vector3.new(0.6, 6, 6)
+	ring.CFrame = CFrame.new(slamPos) * CFrame.Angles(0, 0, math.rad(90))
+	ring.Parent = workspace
+	TweenService:Create(ring, TweenInfo.new(0.45), {
+		Transparency = 1,
+		Size = Vector3.new(0.6, 28, 28),
+	}):Play()
+	game.Debris:AddItem(ring, 0.5)
+
+	if mawVFX then
+		local impactClone = mawVFX:Clone()
+		impactClone.Parent = root
+		game.Debris:AddItem(impactClone, 0.7)
+	end
+
+	areaStrike(boss, root.Position, 14, cfg.AbyssalDownslamDamage or 36, 24, true)
+	task.wait(0.3)
+end
+
+local function primalMawTurn(boss, target, cfg, dist): boolean
+	local now = os.clock()
+	if dist > cfg.AttackRange + 2 then
+		if
+			dist <= (cfg.AbyssalDownslamRange or 36)
+			and now >= (boss.AbyssalDownslamCooldown or 0)
+		then
+			bossAbyssalDownslam(boss, target, cfg)
+			return true
+		end
+		return false
+	end
+	if now >= (boss.VoidCrunchCooldown or 0) and math.random() < 0.45 then
+		bossVoidCrunch(boss, target, cfg)
+		return true
+	end
+	if now >= (boss.AbyssalDownslamCooldown or 0) and math.random() < 0.35 then
+		bossAbyssalDownslam(boss, target, cfg)
+		return true
+	end
+	return false
+end
+
+local function bossZanshin(boss, target, cfg)
+	boss.ZanshinCooldown = os.clock() + (cfg.ZanshinCooldown or 8)
+	local root = boss.Model.PrimaryPart
+	faceTarget(boss, target.PrimaryPart.Position)
+	stateManager.SetState(boss.Model, "CantAnything", true, 0.9)
+	if boss.Animations.Zanshin then
+		playAnim(boss, boss.Animations.Zanshin, 0.08)
+	end
+	kitSound(boss, ReplicatedStorage.assets.sounds.vermillion.UltStart)
+
+	task.wait(0.55)
+	if not isAlive(boss.Model) or bossLocked(boss) or not isAlive(target) then
+		return
+	end
+	faceTarget(boss, target.PrimaryPart.Position)
+	kitSound(boss, ReplicatedStorage.assets.sounds.vermillion.UltSlash)
+
+	local cutCFrame = CFrame.new(target.PrimaryPart.Position)
+	local vfxPart = ReplicatedStorage.assets.FX.skills.judgementCutVFX:Clone()
+	vfxPart.CFrame = cutCFrame
+	vfxPart.Parent = workspace
+	vfxPart.Attachment.Slashes:Emit(15)
+	game.Debris:AddItem(vfxPart, 4)
+
+	areaStrike(boss, cutCFrame.Position, 9, cfg.ZanshinDamage or 24, 8, false)
+	healBoss(boss, 15)
+	task.wait(0.25)
+end
+
+local function bossKurai(boss, target, cfg)
+	boss.KuraiCooldown = os.clock() + (cfg.KuraiCooldown or 11)
+	local root = boss.Model.PrimaryPart
+	faceTarget(boss, target.PrimaryPart.Position)
+	stateManager.SetState(boss.Model, "Dodging", true, 0.45)
+	stateManager.SetState(boss.Model, "CantAnything", true, 0.8)
+	if boss.Animations.KuraiSlash then
+		playAnim(boss, boss.Animations.KuraiSlash, 0.06)
+	end
+	dashAfterimage(boss.Model)
+	kitSound(boss, ReplicatedStorage.assets.sounds.vermillion.dash)
+
+	local backBv = Instance.new("BodyVelocity")
+	backBv.MaxForce = Vector3.new(25000, 0, 25000)
+	backBv.Velocity = root.CFrame.LookVector * -38
+	backBv.Parent = root
+	game.Debris:AddItem(backBv, 0.25)
+
+	task.wait(0.38)
+	if not isAlive(boss.Model) or bossLocked(boss) or not isAlive(target) then
+		return
+	end
+	kitSound(boss, ReplicatedStorage.assets.sounds.katana.katanaLunge)
+	local toward = (target.PrimaryPart.Position - root.Position) * Vector3.new(1, 0, 1)
+	local dir = if toward.Magnitude > 0.1 then toward.Unit else root.CFrame.LookVector
+	local dest = target.PrimaryPart.Position - dir * 3.5
+	FallTracker.Reset(boss.Model)
+	boss.Model:PivotTo(CFrame.lookAt(dest, dest + dir))
+	dashAfterimage(boss.Model)
+	if boss.Animations.KuraiStrike then
+		playAnim(boss, boss.Animations.KuraiStrike, 0.06)
+	end
+	meleeWindow(boss, cfg.KuraiDamage or 28, 12, false)
+	task.wait(0.2)
+end
+
+local function bossKirikizu(boss, target, cfg)
+	boss.KirikizuCooldown = os.clock() + (cfg.KirikizuCooldown or 9)
+	local root = boss.Model.PrimaryPart
+	faceTarget(boss, target.PrimaryPart.Position)
+	stateManager.SetState(boss.Model, "CantAnything", true, 1.2)
+	if boss.Animations.Kirikizu then
+		playAnim(boss, boss.Animations.Kirikizu, 0.08)
+	end
+	kitSound(boss, ReplicatedStorage.assets.sounds:FindFirstChild("DANGER"))
+
+	local dangerFX = ReplicatedStorage.assets.FX.danger:Clone()
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = root
+	weld.Part1 = dangerFX
+	weld.Parent = dangerFX
+	dangerFX.CFrame = root.CFrame * CFrame.new(0, 5, 0)
+	dangerFX.Parent = boss.Model
+	TweenService:Create(dangerFX, TweenInfo.new(0.35), {
+		Transparency = 1,
+		Color = Color3.fromRGB(255, 0, 0),
+	}):Play()
+	game.Debris:AddItem(dangerFX, 1.2)
+
+	task.wait(0.95)
+	if not isAlive(boss.Model) or bossLocked(boss) then
+		return
+	end
+	kitSound(boss, ReplicatedStorage.assets.sounds.vermillion.UltSlash)
+
+	local vfxPart = ReplicatedStorage.assets.FX.skills.judgementCutEndVFX:Clone()
+	vfxPart.CFrame = root.CFrame * CFrame.new(0, 2, 0)
+	vfxPart.Parent = workspace
+	for _, v in ipairs(vfxPart:GetDescendants()) do
+		if v:IsA("ParticleEmitter") and v:GetAttribute("EmitCount") then
+			v:Emit(v:GetAttribute("EmitCount"))
+		end
+	end
+	game.Debris:AddItem(vfxPart, 4)
+
+	areaStrike(boss, root.Position, 13, cfg.KirikizuDamage or 22, 14, true)
+	healBoss(boss, 15)
+	task.wait(0.25)
+end
+
+local function bossNullGaze(boss, target, cfg)
+	boss.NullGazeCooldown = os.clock() + (cfg.NullGazeCooldown or 12)
+	local root = boss.Model.PrimaryPart
+	faceTarget(boss, target.PrimaryPart.Position)
+	stateManager.SetState(boss.Model, "CantAnything", true, 1.2)
+	if boss.Animations.NullGaze then
+		playAnim(boss, boss.Animations.NullGaze, 0.08)
+	end
+	kitSound(boss, ReplicatedStorage.assets.sounds:FindFirstChild("DANGER"))
+
+	local fireAttach = ReplicatedStorage.assets:FindFirstChild("FireForwad")
+		and ReplicatedStorage.assets.FireForwad:FindFirstChild("Attachment")
+	if fireAttach then
+		local head = boss.Model:FindFirstChild("Head") or root
+		local f = fireAttach:Clone()
+		f.Parent = head
+		game.Debris:AddItem(f, 1.5)
+	end
+	kitSound(boss, ReplicatedStorage.assets.sounds.magic.Fire)
+
+	task.wait(0.65)
+	if not isAlive(boss.Model) or bossLocked(boss) then
+		return
+	end
+	areaStrike(
+		boss,
+		root.Position + root.CFrame.LookVector * 10,
+		10,
+		cfg.NullGazeDamage or 18,
+		5,
+		false
+	)
+	task.wait(0.25)
+end
+
+local function bossSeerArt(boss, target, cfg)
+	boss.EnchantCooldown = os.clock() + (cfg.EnchantCooldown or 18)
+	local root = boss.Model.PrimaryPart
+	faceTarget(boss, target.PrimaryPart.Position)
+	stateManager.SetState(boss.Model, "CantAnything", true, 0.75)
+	if boss.Animations.ElementalEnchant then
+		playAnim(boss, boss.Animations.ElementalEnchant, 0.08)
+	end
+	kitSound(boss, ReplicatedStorage.assets.sounds.magic.excUlt.Shining)
+
+	local colors = {
+		Color3.fromRGB(255, 110, 40),
+		Color3.fromRGB(90, 200, 255),
+		Color3.fromRGB(160, 240, 255),
+	}
+	local chosen = colors[math.random(1, #colors)]
+	local arm = boss.Model:FindFirstChild("Right Arm") or root
+	local light = Instance.new("PointLight")
+	light.Color = chosen
+	light.Brightness = 2.5
+	light.Range = 12
+	light.Parent = arm
+	game.Debris:AddItem(light, 10)
+
+	task.wait(0.45)
+	if not isAlive(boss.Model) or bossLocked(boss) then
+		return
+	end
+	areaStrike(boss, root.Position, 16, cfg.NullGazeDamage or 14, 10, false)
+end
+
+local function kenseiTurn(boss, target, cfg, dist): boolean
+	local now = os.clock()
+	if now >= (boss.EnchantCooldown or 0) then
+		bossSeerArt(boss, target, cfg)
+		return true
+	end
+	if dist > cfg.AttackRange + 2 then
+		if dist <= (cfg.NullGazeRange or 26) and now >= (boss.NullGazeCooldown or 0) then
+			bossNullGaze(boss, target, cfg)
+			return true
+		end
+		if dist <= (cfg.KuraiRange or 34) and now >= (boss.KuraiCooldown or 0) then
+			bossKurai(boss, target, cfg)
+			return true
+		end
+		if dist <= (cfg.ZanshinRange or 36) and now >= (boss.ZanshinCooldown or 0) then
+			bossZanshin(boss, target, cfg)
+			return true
+		end
+		return false
+	end
+	if now >= (boss.NullGazeCooldown or 0) and math.random() < 0.35 then
+		bossNullGaze(boss, target, cfg)
+		return true
+	end
+	if now >= (boss.KirikizuCooldown or 0) and math.random() < 0.4 then
+		bossKirikizu(boss, target, cfg)
+		return true
+	end
+	if now >= (boss.ZanshinCooldown or 0) and math.random() < 0.4 then
+		bossZanshin(boss, target, cfg)
+		return true
+	end
+	if now >= (boss.KuraiCooldown or 0) and math.random() < 0.35 then
+		bossKurai(boss, target, cfg)
+		return true
+	end
+	return false
+end
+
 -- Whether a player-like boss out of melee reach has a ranged move ready. Without one it
 -- walks in.
 local function rangedReady(boss, cfg, dist)
@@ -1739,14 +2917,30 @@ local function rangedReady(boss, cfg, dist)
 	if dist <= (cfg.ERange or 28) and now >= (boss.ECooldown or 0) then
 		return true
 	end
-	if cfg.Kit ~= "Shackles" then
-		return false
+	if cfg.Kit == "Shackles" then
+		local fireball = dist >= 14
+			and dist <= (cfg.GohadokenRange or 60)
+			and now >= (boss.GohadokenCooldown or 0)
+		local glide = dist <= (cfg.GlideRange or 32) and now >= (boss.GlideCooldown or 0)
+		return fireball or glide
+	elseif cfg.Kit == "Aelana" then
+		return (dist <= (cfg.WhirlwindRange or 38) and now >= (boss.WhirlwindCooldown or 0))
+			or (dist <= (cfg.WhiteMagicRange or 55) and now >= (boss.WhiteMagicCooldown or 0))
+			or (dist <= 28 and now >= (boss.SkybreakerCooldown or 0))
+	elseif cfg.Kit == "Arc" then
+		return (cfg.GroundBeamsActive and now >= (boss.GroundBeamCooldown or 0))
+			or (dist <= (cfg.CrimsonRayRange or 55) and now >= (boss.CrimsonRayCooldown or 0))
+			or (dist <= (cfg.BloodOrbRange or 60) and now >= (boss.BloodOrbCooldown or 0))
+			or (dist <= 22 and now >= (boss.VampireDrainCooldown or 0))
+	elseif cfg.Kit == "PrimalMaw" then
+		return dist <= (cfg.AbyssalDownslamRange or 36)
+			and now >= (boss.AbyssalDownslamCooldown or 0)
+	elseif cfg.Kit == "Kensei" then
+		return (dist <= (cfg.NullGazeRange or 26) and now >= (boss.NullGazeCooldown or 0))
+			or (dist <= (cfg.KuraiRange or 34) and now >= (boss.KuraiCooldown or 0))
+			or (dist <= (cfg.ZanshinRange or 36) and now >= (boss.ZanshinCooldown or 0))
 	end
-	local fireball = dist >= 14
-		and dist <= (cfg.GohadokenRange or 60)
-		and now >= (boss.GohadokenCooldown or 0)
-	local glide = dist <= (cfg.GlideRange or 32) and now >= (boss.GlideCooldown or 0)
-	return fireball or glide
+	return false
 end
 
 -- A crit or an E strike, whichever is ready, or either at random when both are.
@@ -1785,6 +2979,18 @@ local function handlePlayerLikeAttack(boss, target, cfg)
 	end
 
 	if cfg.Kit == "Shackles" and shacklesTurn(boss, target, cfg, dist) then
+		boss.IsAttacking = false
+		return
+	elseif cfg.Kit == "Aelana" and aelanaTurn(boss, target, cfg, dist) then
+		boss.IsAttacking = false
+		return
+	elseif cfg.Kit == "Arc" and arcTurn(boss, target, cfg, dist) then
+		boss.IsAttacking = false
+		return
+	elseif cfg.Kit == "PrimalMaw" and primalMawTurn(boss, target, cfg, dist) then
+		boss.IsAttacking = false
+		return
+	elseif cfg.Kit == "Kensei" and kenseiTurn(boss, target, cfg, dist) then
 		boss.IsAttacking = false
 		return
 	end
@@ -1904,12 +3110,7 @@ local function fireHitbox(boss, damage, isHeavy)
 				stateManager.SetStun(boss.Model, true, 2, 2)
 				stateManager.SetState(boss.Model, "Parried", true, 2)
 
-				local stunAnimId = boss.Model.Humanoid.RigType == Enum.HumanoidRigType.R6
-						and "rbxassetid://10700696839"
-					or "rbxassetid://71380271624004"
-				local stunAnim = Instance.new("Animation")
-				stunAnim.AnimationId = stunAnimId
-				local track = boss.Model.Humanoid:LoadAnimation(stunAnim)
+				local track = getParriedTrack(boss)
 				track.Priority = Enum.AnimationPriority.Action4
 				playAnim(boss, track)
 
@@ -2074,11 +3275,17 @@ local function handleBossAttack(boss, target, cfg)
 end
 
 local function dispatchAttack(boss, target, cfg)
-	if cfg.PlayerLike then
-		handlePlayerLikeAttack(boss, target, cfg)
-	else
-		handleBossAttack(boss, target, cfg)
+	local ok, err = pcall(function()
+		if cfg.PlayerLike then
+			handlePlayerLikeAttack(boss, target, cfg)
+		else
+			handleBossAttack(boss, target, cfg)
+		end
+	end)
+	if not ok then
+		warn(`[BossAI] Error during attack for {boss.Model and boss.Model.Name or "Boss"}: {err}`)
 	end
+	boss.IsAttacking = false
 end
 
 local function onBossDeath(boss, cfg)
@@ -2133,10 +3340,20 @@ local function onBossDeath(boss, cfg)
 					qm.Signal(ally, "Kill:" .. boss.Name)
 				end
 			end
-			if cfg.ItemDrop and math.random() <= (cfg.ItemDropChance or 0) then
+			if cfg.ItemDrop then
 				local irm = _G.ItemRewardManager
 				if irm then
-					irm.GiveReward(topPlayer, cfg.ItemDrop)
+					if math.random() <= (cfg.ItemDropChance or 0) then
+						irm.GiveReward(topPlayer, cfg.ItemDrop)
+					end
+					local deathAt = boss.Model.PrimaryPart.Position
+					for _, ally in
+						ipairs(PartyService.MembersNear(topPlayer, deathAt, partyCreditRadius))
+					do
+						if math.random() <= (cfg.ItemDropChance or 0) then
+							irm.GiveReward(ally, cfg.ItemDrop)
+						end
+					end
 				end
 			end
 			IchorDrops.Grant(
@@ -2305,6 +3522,7 @@ function BossAI.Update(boss)
 		if boss.Animations.Walk.IsPlaying then
 			boss.Animations.Walk:Stop()
 		end
+		resumeIdleIfNeeded(boss)
 		return
 	end
 
@@ -2376,7 +3594,12 @@ function BossAI.Update(boss)
 			boss.LastReactCommit = os.clock()
 			boss.IsAttacking = true
 			task.spawn(function()
-				react(boss, target, cfg)
+				local ok, err = pcall(react, boss, target, cfg)
+				if not ok then
+					warn(
+						`[BossAI] Error in react for {boss.Model and boss.Model.Name or "Boss"}: {err}`
+					)
+				end
 				boss.IsAttacking = false
 			end)
 			return
@@ -2388,7 +3611,12 @@ function BossAI.Update(boss)
 			boss.LastReactCommit = os.clock()
 			boss.IsAttacking = true
 			task.spawn(function()
-				punishWhiff(boss, target, cfg)
+				local ok, err = pcall(punishWhiff, boss, target, cfg)
+				if not ok then
+					warn(
+						`[BossAI] Error in punishWhiff for {boss.Model and boss.Model.Name or "Boss"}: {err}`
+					)
+				end
 				boss.IsAttacking = false
 			end)
 			return
@@ -2471,13 +3699,81 @@ function BossAI.Spawn(bossName, spawnCFrame)
 	end
 
 	local storage = game:GetService("ServerStorage")
-	local template = storage:FindFirstChild("Mobs") and storage.Mobs:FindFirstChild(bossName)
+	local raceBosses = ReplicatedStorage:FindFirstChild("RACEBOSSNPCS")
+	local npcsFolder = ReplicatedStorage:FindFirstChild("NPCS")
+	local template = (storage:FindFirstChild("Mobs") and storage.Mobs:FindFirstChild(bossName))
+		or (raceBosses and raceBosses:FindFirstChild(bossName))
+		or (npcsFolder and npcsFolder:FindFirstChild(bossName))
 	if not template then
-		warn(`[BossAI] No model in ServerStorage.Mobs for {bossName}.`)
+		warn(
+			`[BossAI] No model in ServerStorage.Mobs or ReplicatedStorage.RACEBOSSNPCS for {bossName}.`
+		)
 		return
 	end
 
 	local model = template:Clone()
+	local head = model:FindFirstChild("Head")
+	local torso = model:FindFirstChild("Torso") or model:FindFirstChild("HumanoidRootPart")
+	for _, desc in ipairs(model:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			local isCore = desc.Name == "Head"
+				or desc.Name == "Torso"
+				or desc.Name == "HumanoidRootPart"
+				or desc.Name == "Left Arm"
+				or desc.Name == "Right Arm"
+				or desc.Name == "Left Leg"
+				or desc.Name == "Right Leg"
+
+			if not isCore then
+				desc.CanCollide = false
+				desc.CanQuery = false
+				desc.CanTouch = false
+				desc.Massless = true
+
+				local hasWeld = false
+				for _, joint in ipairs(model:GetDescendants()) do
+					if
+						(joint:IsA("Weld") or joint:IsA("WeldConstraint") or joint:IsA("Motor6D"))
+						and (joint.Part0 == desc or joint.Part1 == desc)
+					then
+						hasWeld = true
+						break
+					end
+				end
+				if not hasWeld then
+					local isHeadItem = desc:FindFirstAncestorOfClass("Accessory")
+						or desc.Name:lower():find("hair")
+						or desc.Name:lower():find("face")
+						or desc.Name:lower():find("head")
+					local target = (isHeadItem and head) or torso
+					if target and target:IsA("BasePart") then
+						local weld = Instance.new("WeldConstraint")
+						weld.Name = desc.Name .. "WeldConstraint"
+						weld.Part0 = target
+						weld.Part1 = desc
+						weld.Parent = desc
+					end
+				end
+			end
+			desc.Anchored = false
+		end
+	end
+	local donor = storage:FindFirstChild("Mobs")
+		and (storage.Mobs:FindFirstChild("OniTrial") or storage.Mobs:FindFirstChild("MasterKnight"))
+	if donor then
+		if not model:FindFirstChild("ToolFolder") and donor:FindFirstChild("ToolFolder") then
+			donor.ToolFolder:Clone().Parent = model
+		end
+		local arm = model:FindFirstChild("Right Arm")
+		local donorArm = donor:FindFirstChild("Right Arm")
+		if arm and donorArm then
+			for _, s in ipairs(donorArm:GetChildren()) do
+				if s:IsA("Sound") and not arm:FindFirstChild(s.Name) then
+					s:Clone().Parent = arm
+				end
+			end
+		end
+	end
 	model:SetPrimaryPartCFrame(spawnCFrame)
 	model.Parent = getAliveFolder()
 
@@ -2502,6 +3798,13 @@ function BossAI.Spawn(bossName, spawnCFrame)
 	gyro.Parent = model.PrimaryPart
 
 	model:SetAttribute("LiturgyWorth", cfg.LiturgyWorth or 0)
+	if cfg.Animations and cfg.Animations.Hit then
+		if type(cfg.Animations.Hit) == "table" then
+			model:SetAttribute("HitAnim", cfg.Animations.Hit[1])
+		else
+			model:SetAttribute("HitAnim", cfg.Animations.Hit)
+		end
+	end
 
 	for _, part in ipairs(model:GetDescendants()) do
 		if part:IsA("BasePart") then
@@ -2582,6 +3885,13 @@ function BossAI.Spawn(bossName, spawnCFrame)
 			if other ~= track then
 				other:Stop(0.1)
 			end
+		end
+		if track ~= boss.Animations.Idle and not track.Looped then
+			track.Stopped:Once(function()
+				task.defer(function()
+					resumeIdleIfNeeded(boss)
+				end)
+			end)
 		end
 	end)
 	playAnim(boss, anims.Idle)

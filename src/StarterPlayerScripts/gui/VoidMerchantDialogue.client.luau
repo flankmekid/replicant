@@ -48,18 +48,17 @@ end
 
 local function questDialogue()
 	return {
-		Layer1 = layer({ "You're not here to buy. I can see it on you." }, {
+		Layer1 = layer({ "You're not here to browse. I can see it on you." }, {
 			reply1 = { ReplyText = "Who sells you the shards?", ReplyLayer = "Layer_Answer" },
 		}),
 		Layer_Answer = layer({
-			"Walkers in grey bring them. I pay well, and I ask nothing.",
-			"Their Hierophant asked me when the moon would be full over the Azim. I told her.",
-			"What people do with the moon is not my business.",
+			"Walkers in grey bring them down from the hills. They bleed for the glass, I pay in coin, and nobody asks questions. Good business.",
+			"Their Hierophant asked me when the moon would be full over the Azim. I told her. What people do beneath that light isn't my concern, as long as their coin spends.",
 		}, {
-			reply1 = { ReplyText = "Show me your wares.", ReplyLayer = "Layer_Wares" },
-			_goodbye = { ReplyText = "Thank you." },
+			reply1 = { ReplyText = "Show me your wares anyway.", ReplyLayer = "Layer_Wares" },
+			_goodbye = { ReplyText = "That is all I needed." },
 		}),
-		Layer_Wares = layer({ "Look, then. Touch nothing you can't pay for." }, {
+		Layer_Wares = layer({ "Look, then. Touch nothing unless you can pay for it." }, {
 			_goodbye = { ReplyText = "..." },
 		}, {
 			Open = { Function = openWares, ExecTime = "Before", ExecContent = "_goodbye" },
@@ -74,31 +73,33 @@ local function tradeDialogue()
 		_goodbye = { ReplyText = "Not tonight." },
 	}
 	local layers = {
-		Layer_Wares = layer({ "Look, then. Touch nothing you can't pay for." }, {
+		Layer_Wares = layer({ "Look, then. Touch nothing unless you can pay for it." }, {
 			_goodbye = { ReplyText = "..." },
 		}, {
 			Open = { Function = openWares, ExecTime = "Before", ExecContent = "_goodbye" },
 		}),
 		Layer_Who = layer({
-			"Someone who buys what falls out of the rifts, and sells it to people who need it more.",
-			"The camps move every night. I don't, not really.",
+			"Just a merchant who buys whatever spills out of the rifts, and passes it to folks with more ambition than sense.",
+			"The camps pack up before sunrise. I stay put. The night always brings someone with shards.",
 		}, {
 			reply1 = { ReplyText = "Show me your wares.", ReplyLayer = "Layer_Wares" },
 			_goodbye = { ReplyText = "I see." },
 		}),
 		Layer_Caelis = layer({
-			"...Then my best supplier is gone.",
-			"The rifts will be quieter for a while. I suppose I will be selling you less.",
+			"...Then my best customer is gone.",
+			"The rifts will quiet down for a spell. Less noise out there, I suppose... and fewer treasures for my shelves.",
 		}, {
-			reply1 = { ReplyText = "Show me your wares.", ReplyLayer = "Layer_Wares" },
+			reply1 = { ReplyText = "Show me what you have left.", ReplyLayer = "Layer_Wares" },
 			_goodbye = { ReplyText = "I suppose." },
 		}),
 	}
 	if storyDone() then
 		replies.reply3 = { ReplyText = "Caelis is gone.", ReplyLayer = "Layer_Caelis" }
 	end
-	layers.Layer1 =
-		layer({ "Shards, traveller? Or just warming your hands at my lantern?" }, replies)
+	layers.Layer1 = layer(
+		{ "Looking to trade some shards, traveller? Or just warming your hands at my lamp?" },
+		replies
+	)
 	return layers
 end
 

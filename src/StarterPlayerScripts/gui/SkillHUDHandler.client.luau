@@ -199,6 +199,18 @@ end
 
 TriggerCooldownEvent.Event:Connect(OnCooldownTriggered)
 
+local refreshScheduled = false
+local function ScheduleRefresh()
+	if refreshScheduled then
+		return
+	end
+	refreshScheduled = true
+	task.defer(function()
+		refreshScheduled = false
+		RefreshHUD()
+	end)
+end
+
 -- Rebuild the HUD when the loadout changes. The folder survives respawns, so this
 -- connects once.
 local equippedHooked = false
@@ -213,20 +225,20 @@ local function hookEquippedSkills()
 		return
 	end
 	equippedHooked = true
-	RefreshHUD()
+	ScheduleRefresh()
 
 	local raceObj = stats:FindFirstChild("Race")
 	if raceObj then
-		raceObj:GetPropertyChangedSignal("Value"):Connect(RefreshHUD)
+		raceObj:GetPropertyChangedSignal("Value"):Connect(ScheduleRefresh)
 	end
 	local lineageObj = stats:FindFirstChild("LineageUnlocked")
 	if lineageObj then
-		lineageObj:GetPropertyChangedSignal("Value"):Connect(RefreshHUD)
+		lineageObj:GetPropertyChangedSignal("Value"):Connect(ScheduleRefresh)
 	end
 
 	local function watchSlot(sv)
 		if sv:IsA("StringValue") then
-			sv:GetPropertyChangedSignal("Value"):Connect(RefreshHUD)
+			sv:GetPropertyChangedSignal("Value"):Connect(ScheduleRefresh)
 		end
 	end
 	for _, famFolder in ipairs(equippedFolder:GetChildren()) do
@@ -241,7 +253,7 @@ local function hookEquippedSkills()
 			watchSlot(sv)
 		end
 		famFolder.ChildAdded:Connect(watchSlot)
-		RefreshHUD()
+		ScheduleRefresh()
 	end)
 end
 
@@ -252,18 +264,18 @@ local function hookCharacter(char)
 
 	char.ChildAdded:Connect(function(child)
 		if child:IsA("Tool") then
-			RefreshHUD()
+			ScheduleRefresh()
 		end
 	end)
 
 	char.ChildRemoved:Connect(function(child)
 		if child:IsA("Tool") then
-			RefreshHUD()
+			ScheduleRefresh()
 		end
 	end)
 
 	task.spawn(hookEquippedSkills)
-	RefreshHUD()
+	ScheduleRefresh()
 end
 
 player.CharacterAdded:Connect(hookCharacter)
