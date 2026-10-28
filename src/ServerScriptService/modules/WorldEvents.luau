@@ -98,6 +98,7 @@ end
 -- @recipients: the players to show it to, or nil for everyone
 -- @style: "Void" for a banner on a black ink smear, "Period" for a night or dawn
 -- banner (plain, and hideable in the Options menu), or nil for the plain banner
+-- @isBoss: true for boss banners (rendered center-middle of screen without subtext)
 --
 -- Return: nothing.
 function WorldEvents.Announce(
@@ -105,9 +106,16 @@ function WorldEvents.Announce(
 	body: string?,
 	accent: Color3?,
 	recipients: { Player }?,
-	style: string?
+	style: string?,
+	isBoss: boolean?
 )
-	local payload = { Title = title, Body = body, Accent = accent, Style = style }
+	local payload = {
+		Title = title,
+		Body = body,
+		Accent = accent,
+		Style = style,
+		IsBoss = isBoss,
+	}
 	if recipients then
 		for _, player in ipairs(recipients) do
 			announceRemote:FireClient(player, payload)

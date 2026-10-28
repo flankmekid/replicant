@@ -172,6 +172,30 @@ function module.CalculateDamage(
 	end
 
 	local totalBonus = statBonus + (dmgBoost - 1) + (armorDmgBoost - 1)
+
+	-- Aegir awakened passive (Dragon's Wrath): +25% damage when the attacker is below 40% HP.
+	if attackerChar and attackerChar:GetAttribute("LineageUnlocked") and attackerPlayer then
+		local stats = attackerPlayer:FindFirstChild("PlayerStats")
+		local attackerHum = attackerChar:FindFirstChild("Humanoid")
+		if
+			stats
+			and stats:FindFirstChild("Race")
+			and stats.Race.Value == "Aegir"
+			and attackerHum
+			and attackerHum.MaxHealth > 0
+			and (attackerHum.Health / attackerHum.MaxHealth) <= 0.40
+		then
+			totalBonus += 0.25
+			local aHRP = attackerChar:FindFirstChild("HumanoidRootPart")
+			if aHRP then
+				local scaleFX = game.ReplicatedStorage.assets.FX.aegir.dragonEmit:Clone()
+				scaleFX.Parent = aHRP
+				scaleFX:Emit(4)
+				Debris:AddItem(scaleFX, 0.8)
+			end
+		end
+	end
+
 	local finalMult = math.max(0, 1 + totalBonus)
 	local rawDamage = (baseDmg + extraDmg) * finalMult
 	if defBoost == 0 then

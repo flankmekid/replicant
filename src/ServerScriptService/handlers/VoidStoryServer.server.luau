@@ -214,9 +214,7 @@ StoryBoss.Register({
 	Arena = arenaPoint,
 	Color = violet,
 	RiseTitle = "The Hollow Crown",
-	RiseBody = "Hierophant Caelis has broken the seal.",
 	FallTitle = "Caelis Falls",
-	FallBody = "The seal holds. Return to Sidurgu.",
 	BannerStyle = "Void",
 	Music = "rbxassetid://90647256062664", -- CROW'SCLAW, "Excalibur".
 	Dress = function(model)

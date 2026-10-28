@@ -3,6 +3,11 @@
 -- Stats, animations, and behavior settings for every mob and boss, keyed by the model
 -- name in ServerStorage.Mobs. IchorChance (0 to 1) and IchorAmount ({ min, max }) set the
 -- Void Shards (saved as Ichor) the killer gets. IchorDrops scales them at night.
+--
+-- A boss's Aggression, from 1 to 10, sets how it fights (BossAI lists every value it
+-- sets). Low bosses wait for your swing, parry it, trade parries back, evade, and lean on
+-- their special attacks. High bosses press in with long M1 chains and seldom defend. A
+-- value a boss sets here, such as BlockChance, wins over the one its Aggression gives.
 
 local MobConfig = {}
 
@@ -139,6 +144,7 @@ MobConfig.Mobs = {
 		AggroRotationMax = 3,
 
 		PlayerLike = true,
+		Aggression = 6,
 		M1ChainMin = 2,
 		M1ChainMax = 4,
 		M1Damage = 15,
@@ -153,14 +159,9 @@ MobConfig.Mobs = {
 		ECooldownTime = 5,
 		ELungeSpeed = 50,
 		ERange = 28,
-		DashCooldownTime = 3,
 		DashIframeTime = 0.35,
 		DashSpeed = 55,
-		DashChance = 0.45,
-		ParryCooldownTime = 4.5,
 		ParryWindow = 0.4,
-		ParryChance = 0.30,
-		BlockChance = 0.40,
 		BlockPressureMax = 3,
 
 		AOEAttacks = {
@@ -213,6 +214,9 @@ MobConfig.Mobs = {
 			Crit = "rbxassetid://90438398769518", -- The Dragon Slayer M2.
 			EStrike = "rbxassetid://89138660171326", -- The Dragon Slayer E.
 			Dash = "rbxassetid://78977275276675", -- The player RollFrontGround.
+			DashBack = "rbxassetid://12033363704", -- The player BackRoll.
+			DashLeft = "rbxassetid://91945772906311", -- The player RightRoll.
+			DashRight = "rbxassetid://115968339782731", -- The player LeftRoll.
 			-- The Sword block, parry, and air M1, so its tells read like a player's.
 			Block = "rbxassetid://98445666179570",
 			Parry = "rbxassetid://128724578433172",
@@ -475,6 +479,8 @@ do
 	caelis.IchorAmount = { 10, 14 }
 	caelis.XPAmount = 80
 	caelis.NPCHideRange = 400
+	-- A duelist: she waits for the swing, parries, and trades.
+	caelis.Aggression = 4
 	MobConfig.Mobs.Caelis = caelis
 end
 
@@ -488,9 +494,10 @@ do
 	castellan.WalkSpeed = 26
 	castellan.M1Damage = 16
 	castellan.CritDamage = 28
+	-- He holds the gate: the most patient boss, with the most parries and trades.
+	castellan.Aggression = 3
 	castellan.BlockChance = 0.55
 	castellan.BlockMax = 2.2
-	castellan.ParryChance = 0.35
 	castellan.BlockCounterChance = 0.75
 	castellan.LiturgyWorth = 0
 	castellan.QuestId = nil
@@ -514,8 +521,8 @@ do
 	oni.CritDamage = 24
 	oni.EDamage = 16
 	oni.ERange = 22
-	oni.DashChance = 0.55
-	oni.ParryChance = 0.25
+	-- A measured trainer until the Mara wakes (see Phases).
+	oni.Aggression = 4
 	oni.LiturgyWorth = 0
 	oni.QuestId = nil
 	oni.XPWeapon = "Fists"
@@ -573,7 +580,7 @@ do
 				GohadokenCooldown = 5,
 				MessatsuCooldown = 10,
 				MessatsuChance = 0.5,
-				ParryChance = 0.35,
+				Aggression = 8,
 				ReactMin = 0.12,
 				ReactMax = 0.24,
 			},

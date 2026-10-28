@@ -17,12 +17,13 @@ local TriggerCooldownEvent = ReplicatedStorage.remotes:WaitForChild("TriggerCool
 
 local mouse = player:GetMouse()
 
--- Key to slot: 1 = Z, 2 = X, 3 = C, 4 = V (the racial skill).
+-- Key to slot: 1 = Z, 2 = X, 3 = C, 4 = V (the racial skill), 5 = T (awakened racial skill).
 local KEYS = {
 	[Enum.KeyCode.Z] = 1,
 	[Enum.KeyCode.X] = 2,
 	[Enum.KeyCode.C] = 3,
 	[Enum.KeyCode.V] = 4,
+	[Enum.KeyCode.T] = 5,
 }
 
 -- A press sets only a short pending lock against remote spam. The real cooldown and the
@@ -50,6 +51,21 @@ local function GetRaceSkill()
 		local race = stats:FindFirstChild("Race")
 		if race and SkillConfig.RaceSkills[race.Value] then
 			return SkillConfig.RaceSkills[race.Value]
+		end
+	end
+	return nil
+end
+
+local function GetSecondRaceSkill()
+	local stats = player:FindFirstChild("PlayerStats")
+	if stats then
+		local lineage = stats:FindFirstChild("LineageUnlocked")
+		if not lineage or not lineage.Value then
+			return nil
+		end
+		local race = stats:FindFirstChild("Race")
+		if race and SkillConfig.RaceSkillsSecond and SkillConfig.RaceSkillsSecond[race.Value] then
+			return SkillConfig.RaceSkillsSecond[race.Value]
 		end
 	end
 	return nil
@@ -133,6 +149,8 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
 
 	if slot == 4 then
 		skillName = GetRaceSkill()
+	elseif slot == 5 then
+		skillName = GetSecondRaceSkill()
 	else
 		-- Weapon skill: weapon to family to the skill equipped in this slot.
 		local weaponName = GetCurrentWeapon()
@@ -160,9 +178,9 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		return
 	end
 
-	-- Weapon skills must be unlocked. The racial skill is always owned.
+	-- Weapon skills must be unlocked. The racial skills are checked via GetRaceSkill / GetSecondRaceSkill.
 	local stats = player:FindFirstChild("PlayerStats")
-	local isRaceSkill = (slot == 4)
+	local isRaceSkill = (slot == 4) or (slot == 5)
 
 	if not isRaceSkill then
 		if not stats or not stats:WaitForChild("UnlockedSkills"):FindFirstChild(skillName) then

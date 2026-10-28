@@ -50,6 +50,8 @@ local ProfileTemplate = {
 	Race = "Human",
 	-- Every race the player has rolled, for the race index.
 	RacesSeen = {},
+	-- Races whose lineage awakening quest has been completed (unlocks T skill and passive).
+	LineageUnlocked = {},
 	TutorialComplete = false,
 	WeaponProgression = {},
 
@@ -232,9 +234,20 @@ function module.CreateSessionStats(player, profile)
 	raceVal.Name = "Race"
 	raceVal.Value = data.Race
 	raceVal.Parent = playerStats
+
+	if not data.LineageUnlocked then
+		data.LineageUnlocked = {}
+	end
+	local lineageVal = Instance.new("BoolValue")
+	lineageVal.Name = "LineageUnlocked"
+	lineageVal.Value = table.find(data.LineageUnlocked, data.Race) ~= nil
+	lineageVal.Parent = playerStats
+
 	raceVal.Changed:Connect(function(val)
 		if Profiles[player] then
 			Profiles[player].Data.Race = val
+			local list = Profiles[player].Data.LineageUnlocked or {}
+			lineageVal.Value = table.find(list, val) ~= nil
 		end
 	end)
 
@@ -2128,6 +2141,9 @@ end
 --
 -- Return: the title, or "".
 function module.GetCurrentTitle(player)
+	if not player then
+		return ""
+	end
 	local p = Profiles[player]
 	return p and p.Data.CurrentTitle or ""
 end
@@ -2263,6 +2279,69 @@ function module.ClearLastPosition(player)
 		return
 	end
 	p.Data.LastPosition = nil
+end
+
+-- dataManager.HasLineage() - check whether a player unlocked a race's lineage
+-- @player: the player
+-- @raceName: the race name (defaults to the player's current race)
+--
+-- Return: true if the race's lineage is unlocked.
+function module.HasLineage(player, raceName)
+	local p = Profiles[player]
+	if not p then
+		return false
+	end
+	local targetRace = raceName or p.Data.Race
+	if not targetRace or not p.Data.LineageUnlocked then
+		return false
+	end
+	return table.find(p.Data.LineageUnlocked, targetRace) ~= nil
+end
+
+-- dataManager.SetLineageUnlocked() - unlock or lock a race's lineage for a player
+-- @player: the player
+-- @raceName: the race name (defaults to the player's current race)
+-- @unlocked: true to unlock, false to lock
+--
+-- Also updates PlayerStats.LineageUnlocked and the character's LineageUnlocked attribute.
+--
+-- Return: true if the state changed.
+function module.SetLineageUnlocked(player, raceName, unlocked)
+	local p = Profiles[player]
+	if not p then
+		return false
+	end
+	local targetRace = raceName or p.Data.Race
+	if not targetRace then
+		return false
+	end
+	if not p.Data.LineageUnlocked then
+		p.Data.LineageUnlocked = {}
+	end
+	local idx = table.find(p.Data.LineageUnlocked, targetRace)
+	if unlocked == nil then
+		unlocked = true
+	end
+	if unlocked and not idx then
+		table.insert(p.Data.LineageUnlocked, targetRace)
+	elseif not unlocked and idx then
+		table.remove(p.Data.LineageUnlocked, idx)
+	end
+
+	local stats = player:FindFirstChild("PlayerStats")
+	local lineageVal = stats and stats:FindFirstChild("LineageUnlocked")
+	local currentUnlocked = table.find(p.Data.LineageUnlocked, p.Data.Race) ~= nil
+	if lineageVal then
+		lineageVal.Value = currentUnlocked
+	end
+	if player.Character then
+		player.Character:SetAttribute("LineageUnlocked", currentUnlocked or nil)
+	end
+	return true
+end
+
+function module.UnlockLineage(player, raceName)
+	return module.SetLineageUnlocked(player, raceName, true)
 end
 
 _G.DataManager = module

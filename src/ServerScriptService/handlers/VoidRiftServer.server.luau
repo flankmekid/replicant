@@ -77,8 +77,8 @@ local function signalRiftCleared(players: { Player })
 	end
 end
 
-local function announce(title: string, body: string?, recipients: { Player }?)
-	WorldEvents.Announce(title, body, Config.Color, recipients, "Void")
+local function announce(title: string, body: string?, recipients: { Player }?, isBoss: boolean?)
+	WorldEvents.Announce(title, body, Config.Color, recipients, "Void", isBoss)
 end
 
 local function rollRange(range: { number }): number
@@ -469,7 +469,7 @@ local function pickSite(): BasePart?
 	return sites[math.random(1, #sites)]
 end
 
-local function endRift(rift: Rift, title: string?, body: string?)
+local function endRift(rift: Rift, title: string?, body: string?, isBoss: boolean?)
 	clearMobs(rift)
 	removeCache()
 	if rift.fx.Parent then
@@ -477,7 +477,7 @@ local function endRift(rift: Rift, title: string?, body: string?)
 	end
 	WorldEvents.RemoveMarker(riftMarkerId)
 	if title then
-		announce(title, body)
+		announce(title, body, nil, isBoss)
 	end
 	activeRift = nil
 	nextRiftAt = os.clock() + rollRange(Config.RiftGap)
@@ -578,13 +578,13 @@ local function runRift(forcedSite: BasePart?)
 		end
 		signalRiftCleared(fighters)
 	end)
-	announce("The Rift Warden Emerges", `At {rift.zoneTitle}.`)
+	announce("The Rift Warden Emerges", nil, nil, true)
 
 	local slain = waitFor(rift, Config.WardenTimeout, function()
 		return warden.Dead == true
 	end)
 	if not slain then
-		endRift(rift, "The Rift Collapses", "The Warden held it.")
+		endRift(rift, "The Rift Collapses", nil, true)
 		return
 	end
 
@@ -592,7 +592,7 @@ local function runRift(forcedSite: BasePart?)
 	VoidVisuals.Shatter(rift.fx)
 	WorldEvents.RemoveMarker(riftMarkerId)
 	spawnCacheAt(groundAt(wardenFell, { warden.Model }))
-	announce("The Rift Warden Falls", "Its cache lies open. Seal it at a spire you are attuned to.")
+	announce("The Rift Warden Falls", nil, nil, true)
 
 	local cacheEndsAt = os.clock() + Config.CacheLifetime
 	while not cache.sealed and os.clock() < cacheEndsAt do

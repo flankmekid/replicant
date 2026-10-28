@@ -85,9 +85,7 @@ StoryBoss.Register({
 	Arena = WorldAnchors.Position("Story", "MaraArena", Vector3.new(2188, -78, 2150)),
 	Color = crimson,
 	RiseTitle = "Trial of the Mara",
-	RiseBody = "Show me what the lessons were for.",
 	FallTitle = "The Oni Yields",
-	FallBody = "He kneels. The Mara is quiet, for now.",
 	Music = "rbxassetid://87281298315472", -- CROW'SCLAW, "Necro Phantasia".
 	Dress = dressOni,
 	YieldAt = 0.1,

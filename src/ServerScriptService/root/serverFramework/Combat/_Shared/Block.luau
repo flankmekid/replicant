@@ -37,7 +37,10 @@ module.ParryActive = function(plr)
 	end
 	ParryService.StartCooldown(plr)
 
-	StateHandler.SetState(char, "Parrying", true, parryWindow)
+	-- Maw's arm-bite passive halves the victim's parry window while CrippledArm is active.
+	local window = char:GetAttribute("CrippledArm") and (parryWindow * 0.5) or parryWindow
+
+	StateHandler.SetState(char, "Parrying", true, window)
 
 	local highlight = parryHighlightTemplate:Clone()
 	highlight.Parent = char
@@ -47,7 +50,7 @@ module.ParryActive = function(plr)
 	local tweenIn = TweenService:Create(highlight, TweenInfo.new(0), { OutlineTransparency = 0 })
 	tweenIn:Play()
 
-	task.delay(parryWindow, function()
+	task.delay(window, function()
 		if highlight and highlight.Parent then
 			local tweenOut =
 				TweenService:Create(highlight, TweenInfo.new(0.1), { OutlineTransparency = 1 })

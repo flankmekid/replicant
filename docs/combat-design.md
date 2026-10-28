@@ -420,3 +420,38 @@ hits.
 - Ragdoll: the `Ragdolled` attribute replicates late, so the dash also checks the
   local Physics state.
 - Below 30% HP the dash is slower (`HealthMultiplier`).
+
+## Hits under latency
+
+Chrono (`ChronoService`) streams every character and NPC root at 30 Hz and keeps a
+second of server-side history. Roblox's own replication still runs underneath, so
+server code sees the same bodies as before. Two rules use the history:
+
+- Player hits favor the attacker. `HitRewind` makes every server hitbox welded to a
+  player's body also test each target where the attacker saw it: the box rides the
+  attacker's latest reported root, and targets are rewound by the attacker's ping plus
+  the interpolation delay (`ViewDelay`, at most 0.3 s). Either check counts, and a
+  target is still hit only once.
+- Boss hits favor the defender. A boss swing tests each player where their own client
+  last put them. Before it lands, it waits up to the defender's ping (`Grace`, at most
+  0.15 s) for a parry, dodge, or block, because those reach the server one ping after
+  the player pressed them.
+
+Chrono moves only the root on other clients. While a body is ragdolled, carried,
+downed, or welded to another body, it hands that body back to Roblox, so the limbs and
+the root stay together.
+
+## Boss aggression
+
+A boss's `Aggression` (1 to 10, in MobConfig) sets its temperament (`temper` in
+BossAI). A boss that sets one of these fields itself keeps its own value.
+
+- Low: holds its ground in reach and answers the first swing, parries often on a short
+  cooldown, times the parry to the swing's hitbox (`liveAt` on the attack token), trades
+  parries back after a short stun, evades, backs off after a chain, and uses its crit,
+  E strike, AOE, and kit skills often.
+- High: longer M1 chains with shorter gaps, more whiff punishes, little strafing, and
+  few parries, dashes, blocks, or specials.
+
+A parry trade: the player parries the boss, the boss recovers in `TradeStun`, and it
+parries the player's next swing at once. A guard break (M2) or a skill ends the trade.

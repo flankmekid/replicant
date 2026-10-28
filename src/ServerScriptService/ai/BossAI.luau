@@ -3,8 +3,14 @@
 -- The boss AI: aggro by threat, a player-like moveset (M1 chain, crit, E strike,
 -- dash, block, parry, and the Shackles kit), reactions to the player's attacks, and AOE
 -- attacks. MobServer spawns bosses and calls Update.
+--
+-- A boss's Aggression (1 to 10, in MobConfig) sets its temperament. A low one stands its
+-- ground and waits for the swing, times its parries to it, trades parries back, evades,
+-- and leans on its special attacks. A high one swings in long chains and seldom
+-- defends.
 
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local ServerScriptService = game:GetService("ServerScriptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -20,6 +26,8 @@ local GuardBarService = require(ServerScriptService.modules.GuardBarService)
 local BossClaims = require(ServerScriptService.modules.BossClaims)
 local PartyService = require(ServerScriptService.modules.PartyService)
 local FallTracker = require(ServerScriptService.modules.FallTracker)
+local ChronoService = require(ServerScriptService.modules.ChronoService)
+local CombatCore = require(ServerScriptService.root.serverFramework.Combat._Shared.CombatCore)
 local animationHandler = require(ReplicatedStorage.modules.animationHandler)
 
 local BossAI = {}
@@ -30,6 +38,98 @@ local aggroLeashTime = 10
 local aoeWindup = 1.5
 -- Studs from a kill within which party members share its quest credit.
 local partyCreditRadius = 150
+-- Each fighter past the first adds this share of the boss's base health.
+local healthPerFighter = 0.75
+-- A boss that stays in water, or this many studs below its home, for strandGrace
+-- seconds blinks back home. It cannot swim back up a bank, such as the cliff of
+-- Caelis's arena.
+local strandGrace = 1.5
+local strandDrop = 40
+-- Studs from the center of a boss's melee swing to a player's root that it reaches.
+local meleeReach = 8
+-- Seconds a boss's melee swing can connect.
+local meleeActive = 0.15
+-- The share of a boss's parry window that opens before the target's hitbox does.
+local parryLead = 0.35
+-- Seconds after a hold before a patient boss holds its ground again.
+local holdCooldown = 3
+
+-- What a boss's Aggression sets. Each field runs from its value at Aggression 1 to its
+-- value at 10. A boss that sets a field in MobConfig keeps its own value.
+local temperament = {
+	ParryChance = { 0.75, 0.1 },
+	ParryCooldownTime = { 1.6, 6 },
+	-- The chance that a parry the boss lost becomes a trade: it recovers in TradeStun
+	-- and parries the next swing at once.
+	ParryTradeChance = { 0.85, 0.15 },
+	TradeStun = { 0.3, 0.5 },
+	-- Seconds a timed parry may open early or late.
+	ParryError = { 0.03, 0.15 },
+	DashChance = { 0.6, 0.2 },
+	DashCooldownTime = { 2, 4 },
+	BlockChance = { 0.5, 0.15 },
+	-- The chance to stand its ground before attacking, and answer the target's swing.
+	Patience = { 0.55, 0 },
+	-- The chance to dash back out after a finished M1 chain.
+	BackOffChance = { 0.4, 0 },
+	-- The chance to open with a crit or an E strike instead of an M1 chain.
+	OpenerChance = { 0.35, 0.05 },
+	-- The chance to follow a finished M1 chain with a crit or an E strike.
+	FinisherChance = { 0.75, 0.3 },
+	AOEChance = { 0.7, 0.25 },
+	StrafeChance = { 0.75, 0.15 },
+	PunishChance = { 0.4, 0.9 },
+}
+-- How often special attacks come: their cooldowns divide by it, their chances multiply.
+local specialRate = { 1.6, 0.7 }
+local specialCooldowns = {
+	"CritCooldownTime",
+	"ECooldownTime",
+	"AOECooldown",
+	"GohadokenCooldown",
+	"GlideCooldown",
+	"MessatsuCooldown",
+}
+local specialChances = { "MessatsuChance" }
+-- Hits added to both ends of the M1 chain.
+local chainBonus = { -1, 2 }
+-- Scales the pause between the hits of an M1 chain.
+local hitGapScale = { 1.15, 0.8 }
+
+local function lean(range, t: number): number
+	return range[1] + (range[2] - range[1]) * t
+end
+
+-- A boss's working config: its MobConfig entry, with phase overrides, and every field
+-- that its Aggression sets filled in.
+local function temper(profile)
+	local cfg = table.clone(profile)
+	local t = math.clamp(((profile.Aggression or 5) - 1) / 9, 0, 1)
+	for key, range in pairs(temperament) do
+		if cfg[key] == nil then
+			cfg[key] = lean(range, t)
+		end
+	end
+	cfg.CritCooldownTime = cfg.CritCooldownTime or 6
+	cfg.ECooldownTime = cfg.ECooldownTime or 5
+	cfg.AOECooldown = cfg.AOECooldown or 8
+	local rate = lean(specialRate, t)
+	for _, key in ipairs(specialCooldowns) do
+		if cfg[key] then
+			cfg[key] /= rate
+		end
+	end
+	for _, key in ipairs(specialChances) do
+		if cfg[key] then
+			cfg[key] = math.min(cfg[key] * rate, 0.95)
+		end
+	end
+	local bonus = math.round(lean(chainBonus, t))
+	cfg.M1ChainMin = math.max(1, (profile.M1ChainMin or 2) + bonus)
+	cfg.M1ChainMax = math.max(cfg.M1ChainMin, (profile.M1ChainMax or 4) + bonus)
+	cfg.M1HitGap = (profile.M1HitGap or 0.45) * lean(hitGapScale, t)
+	return cfg
+end
 
 local BossAtks = ReplicatedStorage.assets.BossAtks
 local parryHighlightTemplate = ReplicatedStorage.assets.FX:WaitForChild("parryHighlight")
@@ -567,8 +667,8 @@ local function resolveHit(boss, targetChar, damage, knockback, breaksGuard)
 
 	if stateManager.GetState(targetChar, "Parrying") then
 		local cfg = boss.Cfg
-		local trade = math.random() < (cfg.ParryTradeChance or 0.35)
-		local stun = if trade then 0.45 else 2
+		local trade = math.random() < cfg.ParryTradeChance
+		local stun = if trade then cfg.TradeStun else 2
 		stateManager.SetStun(boss.Model, true, stun, 2)
 		stateManager.SetState(boss.Model, "Parried", true, stun)
 		if trade then
@@ -698,46 +798,71 @@ local function resolveHit(boss, targetChar, damage, knockback, breaksGuard)
 	return "hit"
 end
 
-local function meleeWindow(boss, damage, knockback, breaksGuard, weldOffset)
-	local result = nil
-	local hitbox, success = HitbloxClass.new({
-		SizeOrPart = 8,
-		Debug = false,
-		DebounceTime = 0.5,
-		Blacklist = { boss.Model },
-	})
-	if not success or not hitbox then
+local function defending(targetChar): boolean
+	return stateManager.GetState(targetChar, "Parrying")
+		or stateManager.GetState(targetChar, "Dodging")
+		or stateManager.GetState(targetChar, "Blocking")
+end
+
+-- Resolves a hit once the target's parry, dodge, or block has had time to arrive. The
+-- target pressed it on a screen one ping behind the server, so it reaches the server
+-- after a swing that it beat there.
+local function resolveWithGrace(boss, targetChar, damage, knockback, breaksGuard)
+	local player = Players:GetPlayerFromCharacter(targetChar)
+	if player then
+		local deadline = os.clock() + ChronoService.Grace(player)
+		while os.clock() < deadline and not defending(targetChar) do
+			RunService.Heartbeat:Wait()
+		end
+	end
+	if not isAlive(boss.Model) then
 		return nil
 	end
-	hitbox:WeldTo(boss.Model.PrimaryPart, weldOffset or CFrame.new(0, -1, -3))
+	return resolveHit(boss, targetChar, damage, knockback, breaksGuard)
+end
 
-	local alreadyHit = {}
-	hitbox.HitSomeone:Connect(function(hitCharsTable)
-		for _, hit in pairs(hitCharsTable) do
-			if not isAlive(boss.Model) then
-				break
-			end
-			if not hit or not isAlive(hit) then
-				continue
-			end
-			if hit.Humanoid == boss.Model.Humanoid then
-				continue
-			end
-			if alreadyHit[hit] then
-				continue
-			end
-			if not Players:GetPlayerFromCharacter(hit) then
-				continue
-			end
-			alreadyHit[hit] = true
-			local r = resolveHit(boss, hit, damage, knockback, breaksGuard)
-			result = result or r
+-- A melee swing. Each player counts where their own client last put them, which is
+-- where they saw themselves step out of reach.
+--
+-- Return: the first hit's result, once every hit has resolved.
+local function meleeWindow(boss, damage, knockback, breaksGuard, weldOffset)
+	local root = boss.Model.PrimaryPart
+	local offset = weldOffset or CFrame.new(0, -1, -3)
+	local struck = {}
+	local pending = 0
+	local result = nil
+	local deadline = os.clock() + meleeActive
+	repeat
+		if not isAlive(boss.Model) then
+			break
 		end
-	end)
-
-	hitbox:Start()
-	task.wait(0.15)
-	hitbox:Destroy()
+		local center = (root.CFrame * offset).Position
+		for _, player in ipairs(Players:GetPlayers()) do
+			local char = player.Character
+			if not char or struck[char] or not isPlayerTargetable(char) then
+				continue
+			end
+			local seen = ChronoService.LatestRoot(char)
+			if seen and (seen.Position - center).Magnitude <= meleeReach then
+				struck[char] = true
+				pending += 1
+				task.spawn(function()
+					local ok, r =
+						pcall(resolveWithGrace, boss, char, damage, knockback, breaksGuard)
+					if ok then
+						result = result or r
+					else
+						warn(`[BossAI] A hit on {char.Name} failed: {r}.`)
+					end
+					pending -= 1
+				end)
+			end
+		end
+		RunService.Heartbeat:Wait()
+	until os.clock() >= deadline
+	while pending > 0 do
+		RunService.Heartbeat:Wait()
+	end
 	return result
 end
 
@@ -745,7 +870,7 @@ local function bossCrit(boss, target, cfg)
 	if not isAlive(boss.Model) or bossLocked(boss) then
 		return
 	end
-	boss.CritCooldown = os.clock() + (cfg.CritCooldownTime or 6)
+	boss.CritCooldown = os.clock() + cfg.CritCooldownTime
 
 	faceTarget(boss, target.PrimaryPart.Position)
 	stateManager.SetState(boss.Model, "CantAnything", true, (cfg.CritWindup or 1.0) + 0.4)
@@ -795,7 +920,7 @@ local function bossEStrike(boss, target, cfg)
 	if not isAlive(boss.Model) or bossLocked(boss) then
 		return
 	end
-	boss.ECooldown = os.clock() + (cfg.ECooldownTime or 5)
+	boss.ECooldown = os.clock() + cfg.ECooldownTime
 
 	faceTarget(boss, target.PrimaryPart.Position)
 	stateManager.SetState(boss.Model, "CantAnything", true, (cfg.EWindup or 0.4) + 0.5)
@@ -818,7 +943,9 @@ local function bossEStrike(boss, target, cfg)
 	meleeWindow(boss, cfg.EDamage or 9, 8, false)
 end
 
-local function bossDash(boss, target, cfg)
+-- A dash with i-frames, to one side of the target, or straight away from it when back
+-- is true.
+local function bossDash(boss, target, cfg, back: boolean?)
 	if not isAlive(boss.Model) or bossLocked(boss) then
 		return false
 	end
@@ -826,19 +953,25 @@ local function bossDash(boss, target, cfg)
 		return false
 	end
 
-	boss.DashCooldown = os.clock() + (cfg.DashCooldownTime or 3)
+	boss.DashCooldown = os.clock() + cfg.DashCooldownTime
 	boss.IsDashing = true
 
 	stateManager.SetState(boss.Model, "Dodging", true, cfg.DashIframeTime or 0.35)
 
-	if boss.Animations.Dash then
-		playAnim(boss, boss.Animations.Dash, 0.1)
-	end
-
 	local root = boss.Model.PrimaryPart
 	local toPlayer = (target.PrimaryPart.Position - root.Position) * Vector3.new(1, 0, 1)
+	-- 1 is the boss's right, as it faces the target.
 	local side = (math.random() < 0.5) and 1 or -1
-	local dashDir = Vector3.new(-toPlayer.Z * side, 0, toPlayer.X * side)
+	local dashDir = if back
+		then -toPlayer
+		else Vector3.new(-toPlayer.Z * side, 0, toPlayer.X * side)
+
+	local anims = boss.Animations
+	local roll = if back
+		then anims.DashBack
+		elseif side == 1 then anims.DashRight
+		else anims.DashLeft
+	playAnim(boss, roll or anims.Dash, 0.1)
 	if dashDir.Magnitude < 0.1 then
 		dashDir = -root.CFrame.LookVector
 	end
@@ -889,7 +1022,7 @@ local function trackTarget(boss, target, seconds, speed)
 end
 
 local function bossM1Chain(boss, target, cfg, hitCount)
-	local hits = hitCount or math.random(cfg.M1ChainMin or 2, cfg.M1ChainMax or 4)
+	local hits = hitCount or math.random(cfg.M1ChainMin, cfg.M1ChainMax)
 	local m1Anims = boss.Animations.M1Chain
 	local root = boss.Model.PrimaryPart
 	local hum = boss.Model.Humanoid
@@ -940,7 +1073,7 @@ local function bossM1Chain(boss, target, cfg, hitCount)
 			break
 		end
 
-		trackTarget(boss, target, cfg.M1HitGap or 0.45, cfg.M1WalkSpeed or 10)
+		trackTarget(boss, target, cfg.M1HitGap, cfg.M1WalkSpeed or 10)
 	end
 
 	if isAlive(boss.Model) and not bossLocked(boss) then
@@ -1009,8 +1142,21 @@ local function bossParry(boss, target, cfg, forced)
 	if not forced and os.clock() < (boss.ParryCooldown or 0) then
 		return false
 	end
-	boss.ParryCooldown = os.clock() + (cfg.ParryCooldownTime or 4.5)
+	boss.ParryCooldown = os.clock() + cfg.ParryCooldownTime
 	local window = cfg.ParryWindow or 0.4
+
+	-- Time the window to the target's hitbox, as well as this boss can read it.
+	local swing = CombatCore.GetAttack(target)
+	if swing and swing.liveAt then
+		local opensAt = swing.liveAt - window * parryLead + (math.random() * 2 - 1) * cfg.ParryError
+		local early = opensAt - os.clock()
+		if early > 0 then
+			task.wait(early)
+			if not isAlive(boss.Model) or bossLocked(boss) then
+				return false
+			end
+		end
+	end
 
 	stateManager.SetState(boss.Model, "Parrying", true, window)
 	if boss.Animations.Parry then
@@ -1114,9 +1260,10 @@ local function react(boss, target, cfg)
 	end
 
 	-- A guard break (player M2) is never blocked or parried, only dodged, so it always
-	-- connects when the boss stands its ground.
-	if stateManager.GetState(target, "M2") then
-		if math.random() < (cfg.DashChance or 0.45) then
+	-- connects when the boss stands its ground. It is also how a player ends a trade.
+	local swing = CombatCore.GetAttack(target)
+	if (swing and swing.action == "M2") or stateManager.GetState(target, "M2") then
+		if math.random() < cfg.DashChance then
 			bossDash(boss, target, cfg)
 		end
 		return
@@ -1126,15 +1273,55 @@ local function react(boss, target, cfg)
 		bossParry(boss, target, cfg, true)
 		return
 	end
-	if math.random() < (cfg.ParryChance or 0.30) and bossParry(boss, target, cfg) then
+	if math.random() < cfg.ParryChance and bossParry(boss, target, cfg) then
 		return
 	end
-	if math.random() < (cfg.DashChance or 0.45) and bossDash(boss, target, cfg) then
+	if math.random() < cfg.DashChance and bossDash(boss, target, cfg) then
 		return
 	end
-	if math.random() < (cfg.BlockChance or 0.40) then
+	if math.random() < cfg.BlockChance then
 		bossBlock(boss, target, cfg)
 	end
+end
+
+-- A patient boss stands its ground in reach for a moment, circling slowly, and answers
+-- the first swing the target commits to.
+--
+-- Return: true when the target swung.
+local function holdGround(boss, target, cfg): boolean
+	local hum = boss.Model.Humanoid
+	local root = boss.Model.PrimaryPart
+	local side = if math.random() < 0.5 then 1 else -1
+	local deadline = os.clock() + 0.5 + math.random() * 0.7
+	hum.WalkSpeed = cfg.WalkSpeed * 0.3
+	playAnim(boss, boss.Animations.Walk)
+	local answered = false
+	while os.clock() < deadline do
+		if not isAlive(boss.Model) or bossLocked(boss) or not isAlive(target) then
+			break
+		end
+		local away = (root.Position - target.PrimaryPart.Position) * Vector3.new(1, 0, 1)
+		if away.Magnitude > cfg.AttackRange + 3 then
+			break
+		end
+		if playerCommittedSwing(target) then
+			answered = true
+			hum:MoveTo(root.Position)
+			hum.WalkSpeed = cfg.WalkSpeed
+			react(boss, target, cfg)
+			break
+		end
+		faceTarget(boss, target.PrimaryPart.Position)
+		if away.Magnitude > 0.1 then
+			local around = CFrame.Angles(0, math.rad(30) * side, 0):VectorToWorldSpace(away.Unit)
+			hum:MoveTo(target.PrimaryPart.Position + around * away.Magnitude)
+		end
+		task.wait(0.05)
+	end
+	if isAlive(boss.Model) and not bossLocked(boss) then
+		hum.WalkSpeed = cfg.WalkSpeed
+	end
+	return answered
 end
 
 -- A swing that misses from outside the boss's reach is an opening: close in and punish.
@@ -1161,7 +1348,7 @@ local function strafePoint(boss, target, cfg, dist)
 			return nil
 		end
 		boss.NextStrafeRoll = now + 1.5
-		if math.random() > (cfg.StrafeChance or 0.5) then
+		if math.random() > cfg.StrafeChance then
 			return nil
 		end
 		boss.StrafeUntil = now + 0.8 + math.random() * 0.8
@@ -1203,11 +1390,12 @@ local function checkPhase(boss)
 		return
 	end
 	boss.PhaseIndex = (boss.PhaseIndex or 0) + 1
-	local merged = table.clone(boss.Cfg)
+	local merged = table.clone(boss.Profile)
 	for key, value in pairs(nextPhase.Overrides) do
 		merged[key] = value
 	end
-	boss.Cfg = merged
+	boss.Profile = merged
+	boss.Cfg = temper(merged)
 	hum.WalkSpeed = merged.WalkSpeed
 
 	local aura = nextPhase.Aura and AurasFolder:FindFirstChild(nextPhase.Aura)
@@ -1307,10 +1495,12 @@ local function launchFireball(boss, target, cfg)
 				continue
 			end
 			spent = true
-			local result = resolveHit(boss, hit, cfg.GohadokenDamage or 14, 25, false)
-			if result == "hit" then
-				kitSound(boss, ReplicatedStorage.assets.sounds.magic.Explosion)
-			end
+			task.spawn(function()
+				local result = resolveWithGrace(boss, hit, cfg.GohadokenDamage or 14, 25, false)
+				if result == "hit" then
+					kitSound(boss, ReplicatedStorage.assets.sounds.magic.Explosion)
+				end
+			end)
 			hitbox:Destroy()
 			fireball:Destroy()
 			return
@@ -1559,6 +1749,23 @@ local function rangedReady(boss, cfg, dist)
 	return fireball or glide
 end
 
+-- A crit or an E strike, whichever is ready, or either at random when both are.
+--
+-- Return: whether the boss used one.
+local function special(boss, target, cfg): boolean
+	local now = os.clock()
+	local crit = now >= (boss.CritCooldown or 0)
+	local strike = now >= (boss.ECooldown or 0)
+	if crit and (not strike or math.random() < 0.5) then
+		bossCrit(boss, target, cfg)
+	elseif strike then
+		bossEStrike(boss, target, cfg)
+	else
+		return false
+	end
+	return true
+end
+
 local function handlePlayerLikeAttack(boss, target, cfg)
 	boss.IsAttacking = true
 	boss.AttackCycle = (boss.AttackCycle or 0) + 1
@@ -1601,10 +1808,27 @@ local function handlePlayerLikeAttack(boss, target, cfg)
 		return
 	end
 
-	if cfg.AOEAttacks and os.clock() >= (boss.NextAOETime or 0) and math.random() < 0.5 then
-		boss.NextAOETime = os.clock() + 8
+	if
+		cfg.AOEAttacks
+		and os.clock() >= (boss.NextAOETime or 0)
+		and math.random() < cfg.AOEChance
+	then
+		boss.NextAOETime = os.clock() + cfg.AOECooldown
 		fireAOE(boss, target, cfg)
 		task.wait(0.3)
+		boss.IsAttacking = false
+		return
+	end
+
+	-- After a hold the next tick decides again, whether the target swung or not.
+	if math.random() < cfg.Patience and os.clock() >= (boss.NextHold or 0) then
+		boss.NextHold = os.clock() + holdCooldown
+		holdGround(boss, target, cfg)
+		boss.IsAttacking = false
+		return
+	end
+
+	if math.random() < cfg.OpenerChance and special(boss, target, cfg) then
 		boss.IsAttacking = false
 		return
 	end
@@ -1612,13 +1836,11 @@ local function handlePlayerLikeAttack(boss, target, cfg)
 	local completed = bossM1Chain(boss, target, cfg)
 	if completed and isAlive(boss.Model) and not bossLocked(boss) then
 		local d2 = (target.PrimaryPart.Position - root.Position).Magnitude
-		if d2 <= cfg.AttackRange + 3 then
-			local roll = math.random()
-			if roll < 0.35 and os.clock() >= (boss.CritCooldown or 0) then
-				bossCrit(boss, target, cfg)
-			elseif roll < 0.6 and os.clock() >= (boss.ECooldown or 0) then
-				bossEStrike(boss, target, cfg)
-			end
+		if d2 <= cfg.AttackRange + 3 and math.random() < cfg.FinisherChance then
+			special(boss, target, cfg)
+		end
+		if isAlive(boss.Model) and not bossLocked(boss) and math.random() < cfg.BackOffChance then
+			bossDash(boss, target, cfg, true)
 		end
 	end
 
@@ -1973,6 +2195,88 @@ function BossAI.Despawn(boss)
 	end
 end
 
+-- BossAI.FitHealth() - size a boss's health for the group that fights it
+-- @boss: the boss object from Spawn
+-- @fighters: how many players fight it. The count only grows, so a fighter who falls
+--            or leaves takes no health away.
+--
+-- Each fighter past the first adds healthPerFighter of boss.BaseHealth. The boss keeps
+-- its share of health, so a fight under way stays as far along.
+--
+-- Return: nothing.
+function BossAI.FitHealth(boss, fighters: number)
+	boss.Fighters = math.max(boss.Fighters, fighters)
+	local hum = boss.Model:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then
+		return
+	end
+	local share = hum.Health / hum.MaxHealth
+	hum.MaxHealth = boss.BaseHealth * (1 + healthPerFighter * (boss.Fighters - 1))
+	hum.Health = hum.MaxHealth * share
+end
+
+-- Whether the terrain cell at a point holds water.
+local function inWater(position: Vector3): boolean
+	local cell = Vector3.new(
+		math.floor(position.X / 4) * 4,
+		math.floor(position.Y / 4) * 4,
+		math.floor(position.Z / 4) * 4
+	)
+	local materials, occupancies =
+		workspace.Terrain:ReadVoxels(Region3.new(cell, cell + Vector3.new(4, 4, 4)), 4)
+	return materials[1][1][1] == Enum.Material.Water and occupancies[1][1][1] > 0
+end
+
+local function stranded(boss): boolean
+	local root = boss.Model.PrimaryPart
+	return boss.Model.Humanoid:GetState() == Enum.HumanoidStateType.Swimming
+		or inWater(root.Position - Vector3.new(0, 1.5, 0))
+		or root.Position.Y < boss.SpawnCFrame.Position.Y - strandDrop
+end
+
+-- The spawn puff, from a still part, so it stays where the boss left.
+local function puff(position: Vector3)
+	local template = ReplicatedStorage.assets.FX:FindFirstChild("NPCSpawnParticle")
+	if not template then
+		return
+	end
+	local holder = Instance.new("Part")
+	holder.Anchored = true
+	holder.CanCollide = false
+	holder.CanQuery = false
+	holder.CanTouch = false
+	holder.Transparency = 1
+	holder.Size = Vector3.new(1, 1, 1)
+	holder.CFrame = CFrame.new(position)
+	holder.Parent = workspace
+	local emitter = template.Main.partic:Clone()
+	emitter.Parent = holder
+	emitter:Emit(20)
+	game.Debris:AddItem(holder, 4)
+end
+
+-- Sends a stranded boss back to where it spawned, facing its target.
+local function blinkHome(boss)
+	local model = boss.Model
+	local root = model.PrimaryPart
+	local home = boss.SpawnCFrame.Position
+	local target = boss.CurrentTarget and boss.CurrentTarget.PrimaryPart
+	local look = if target then target.Position - home else boss.SpawnCFrame.LookVector
+	look *= Vector3.new(1, 0, 1)
+	if look.Magnitude < 0.1 then
+		look = Vector3.new(0, 0, -1)
+	end
+
+	puff(root.Position)
+	FallTracker.Reset(model)
+	model.Humanoid:MoveTo(home)
+	model:PivotTo(CFrame.lookAt(home, home + look))
+	root.AssemblyLinearVelocity = Vector3.zero
+	faceTarget(boss, home + look)
+	puff(home)
+	kitSound(boss, ReplicatedStorage.assets.sounds.OniDash)
+end
+
 -- BossAI.Update() - run one AI tick for a boss
 -- @boss: the boss object from Spawn
 --
@@ -2002,6 +2306,16 @@ function BossAI.Update(boss)
 			boss.Animations.Walk:Stop()
 		end
 		return
+	end
+
+	if stranded(boss) then
+		boss.StrandedSince = boss.StrandedSince or os.clock()
+		if os.clock() - boss.StrandedSince >= strandGrace then
+			boss.StrandedSince = nil
+			blinkHome(boss)
+		end
+	else
+		boss.StrandedSince = nil
 	end
 
 	if boss.IsDashing then
@@ -2069,7 +2383,7 @@ function BossAI.Update(boss)
 		elseif
 			dist <= (cfg.PunishRange or 18)
 			and not stateManager.GetState(target, "Stunned")
-			and math.random() < (cfg.PunishChance or 0.6)
+			and math.random() < cfg.PunishChance
 		then
 			boss.LastReactCommit = os.clock()
 			boss.IsAttacking = true
@@ -2218,14 +2532,22 @@ function BossAI.Spawn(bossName, spawnCFrame)
 	GuardBarService.Init(model)
 	-- Clients draw a guard bar beside every model with this attribute.
 	model:SetAttribute("Boss", true)
+	ChronoService.Track(model)
 
 	local boss = {
 		Name = bossName,
-		Cfg = cfg,
+		-- The MobConfig entry with any phase overrides. Cfg adds what Aggression sets.
+		Profile = cfg,
+		Cfg = temper(cfg),
 		Model = model,
 		Animator = animator,
 		Animations = anims,
 		SpawnCFrame = spawnCFrame,
+		-- The health of a fight against one player. FitHealth grows it for a group.
+		BaseHealth = cfg.Health,
+		Fighters = 1,
+		-- The players who have hurt it, as keys.
+		Hitters = {},
 		State = "CHASE",
 		LastUpdate = 0,
 		LastMoveUpdate = 0,
@@ -2281,6 +2603,18 @@ function BossAI.Spawn(bossName, spawnCFrame)
 		local killer = Players:FindFirstChild(killTag.Value)
 		if killer then
 			recordThreat(boss, killer, delta)
+			-- A world boss grows with each new player who hurts it. A story boss is sized
+			-- for its whole group when it rises.
+			if not boss.Hitters[killer] then
+				boss.Hitters[killer] = true
+				local hitters = 0
+				for _ in pairs(boss.Hitters) do
+					hitters += 1
+				end
+				if hitters > boss.Fighters then
+					BossAI.FitHealth(boss, hitters)
+				end
+			end
 		end
 	end)
 

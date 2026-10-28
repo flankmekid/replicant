@@ -62,9 +62,9 @@ export type Config = {
 	Arena: Vector3,
 	Color: Color3,
 	RiseTitle: string,
-	RiseBody: string,
+	RiseBody: string?,
 	FallTitle: string,
-	FallBody: string,
+	FallBody: string?,
 	-- "Void" puts the banner on the ink backing.
 	BannerStyle: string?,
 	-- A sound ID that loops for the players in the fight, over their other music.
@@ -348,10 +348,11 @@ function StoryBoss.Register(config: Config)
 		sent = {}
 		WorldEvents.Announce(
 			`{config.Name} Prevails`,
-			"The challenge is lost.",
+			nil,
 			config.Color,
 			losers,
-			config.BannerStyle
+			config.BannerStyle,
+			true
 		)
 	end
 
@@ -416,13 +417,7 @@ function StoryBoss.Register(config: Config)
 		for _, player in ipairs(winners) do
 			QuestManager.Signal(player, config.Event)
 		end
-		WorldEvents.Announce(
-			config.FallTitle,
-			config.FallBody,
-			config.Color,
-			winners,
-			config.BannerStyle
-		)
+		WorldEvents.Announce(config.FallTitle, nil, config.Color, winners, config.BannerStyle, true)
 		for _, player in ipairs(replayers) do
 			paySpoils(player)
 		end
@@ -482,8 +477,9 @@ function StoryBoss.Register(config: Config)
 		model:SetAttribute("LiturgyWorth", 0)
 		local humanoid = model:FindFirstChildOfClass("Humanoid")
 		humanoid.DisplayName = config.Name
-		humanoid.MaxHealth *= config.HealthMult
-		humanoid.Health = humanoid.MaxHealth
+		-- Sized for the whole group that called it, not only for those who hit it.
+		spawned.BaseHealth *= config.HealthMult
+		BossAI.FitHealth(spawned, #challengers)
 		if config.Dress then
 			config.Dress(model)
 		end
@@ -494,18 +490,20 @@ function StoryBoss.Register(config: Config)
 		spawned.OnPhase = function(phase)
 			WorldEvents.Announce(
 				phase.Title,
-				phase.Body,
+				nil,
 				config.Color,
 				fightersWithin(creditRadius),
-				config.BannerStyle
+				config.BannerStyle,
+				true
 			)
 		end
 		WorldEvents.Announce(
 			config.RiseTitle,
-			config.RiseBody,
+			nil,
 			config.Color,
 			challengers,
-			config.BannerStyle
+			config.BannerStyle,
+			true
 		)
 
 		if config.YieldAt then

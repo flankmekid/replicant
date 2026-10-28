@@ -222,15 +222,32 @@ end
 --
 -- Return: nothing.
 function TitleManager.UpdateAura(player, equippedTitleName)
+	if not player then
+		return
+	end
+
 	local character = player.Character
 	if not character then
 		return
+	end
+
+	if equippedTitleName == nil then
+		equippedTitleName = player:GetAttribute("Title")
+		if
+			(not equippedTitleName or equippedTitleName == "") and DataManager.GetProfile(player)
+		then
+			equippedTitleName = DataManager.GetCurrentTitle(player)
+		end
 	end
 
 	for _, child in ipairs(character:GetDescendants()) do
 		if child.Name:match("_TitleAura$") then
 			child:Destroy()
 		end
+	end
+
+	if not equippedTitleName or equippedTitleName == "" then
+		return
 	end
 
 	local def = TitleManager.Titles[equippedTitleName]
@@ -246,12 +263,23 @@ function TitleManager.UpdateAura(player, equippedTitleName)
 
 	for _, partFolder in ipairs(auraFolder:GetChildren()) do
 		local targetPart = character:FindFirstChild(partFolder.Name)
+		if not targetPart and character.Parent then
+			targetPart = character:WaitForChild(partFolder.Name, 3)
+		end
 
-		if targetPart and targetPart:IsA("BasePart") then
+		if
+			targetPart
+			and targetPart:IsA("BasePart")
+			and character.Parent
+			and player.Character == character
+		then
 			for _, visualElement in ipairs(partFolder:GetChildren()) do
-				local clone = visualElement:Clone()
-				clone.Name = clone.Name .. "_TitleAura"
-				clone.Parent = targetPart
+				local auraPartName = visualElement.Name .. "_TitleAura"
+				if not targetPart:FindFirstChild(auraPartName) then
+					local clone = visualElement:Clone()
+					clone.Name = auraPartName
+					clone.Parent = targetPart
+				end
 			end
 		else
 			warn(`[TitleManager] {player.Name} has no part {partFolder.Name} for the title aura.`)

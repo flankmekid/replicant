@@ -15,6 +15,7 @@ their terms are in the header of their own source files.
 | CeiveImGizmo (inside SmartBone) | `src/ReplicatedStorage/modules/SmartBone/Dependencies/Debug/Gizmo` | JakeyWasTaken | MIT, Copyright (c) 2023 JakeyWasTaken | [JakeyWasTaken/CeiveImGizmo](https://github.com/JakeyWasTaken/CeiveImGizmo) |
 | HitboxClass | `src/ReplicatedStorage/modules/hitboxClass` | RedTrio | MIT, Copyright (c) 2024 RedTrio | [RedTrioVirus/HitboxClass](https://github.com/RedTrioVirus/HitboxClass) |
 | Signal (inside HitboxClass) | `src/ReplicatedStorage/modules/hitboxClass/Signal.luau` | stravant, sleitnick | MIT | [GoodSignal](https://gist.github.com/stravant/b75a322e0919d60dde8a0316d1f09d2f) |
+| Chrono v2.2.3 | `src/ReplicatedStorage/Packages/chrono` | Parihsz | MIT, Copyright (c) 2025 Parihsz | [Parihsz/Chrono](https://github.com/Parihsz/Chrono) |
 | CameraShaker | `src/ReplicatedStorage/modules/CameraShaker` | Stephen Leitnick | MIT, Copyright (c) 2019 Stephen Leitnick | [Sleitnick/RbxCameraShaker](https://github.com/Sleitnick/RbxCameraShaker) |
 | ContextActionUtility | `src/ReplicatedStorage/modules/ContextActionUtility.luau` | PseudoPerson | CC BY 4.0 | [DevForum post](https://devforum.roblox.com/t/easy-mobile-buttons-contextactionutility/804219) |
 | ProfileStore | `src/ServerScriptService/modules/ProfileStore.luau` | loleris (MAD STUDIO) | Apache-2.0 | [MadStudioRoblox/ProfileStore](https://github.com/MadStudioRoblox/ProfileStore) |

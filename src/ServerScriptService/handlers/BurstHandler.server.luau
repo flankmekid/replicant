@@ -28,7 +28,14 @@ local function reply(player, decision, cooldown)
 	})
 end
 
+-- Burst is disabled for players (T is now reserved for the second racial ability).
+local BURST_ENABLED = false
+
 BurstRemote.OnServerEvent:Connect(function(player)
+	if not BURST_ENABLED then
+		reply(player, "Declined")
+		return
+	end
 	local char = player.Character
 	local hum = char and char:FindFirstChild("Humanoid")
 	if not char or not hum or hum.Health <= 0 then

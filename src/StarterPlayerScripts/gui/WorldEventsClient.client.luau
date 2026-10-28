@@ -57,10 +57,14 @@ bannerInk.Parent = banner
 
 local bannerTitle = Instance.new("TextLabel")
 bannerTitle.Name = "Title"
-bannerTitle.Size = UDim2.fromScale(1, 0.55)
+bannerTitle.AnchorPoint = Vector2.new(0.5, 0.5)
+bannerTitle.Position = UDim2.fromScale(0.5, 0.5)
+bannerTitle.Size = UDim2.fromScale(1, 0.6)
 bannerTitle.BackgroundTransparency = 1
 bannerTitle.FontFace = hudFont
 bannerTitle.TextScaled = true
+bannerTitle.TextXAlignment = Enum.TextXAlignment.Center
+bannerTitle.TextYAlignment = Enum.TextYAlignment.Center
 bannerTitle.TextColor3 = defaultAccent
 bannerTitle.Parent = banner
 
@@ -89,6 +93,8 @@ bannerBody.Size = UDim2.fromScale(1, 0.3)
 bannerBody.BackgroundTransparency = 1
 bannerBody.FontFace = Font.new(hudFont.Family, Enum.FontWeight.Regular, Enum.FontStyle.Italic)
 bannerBody.TextScaled = true
+bannerBody.TextXAlignment = Enum.TextXAlignment.Center
+bannerBody.TextYAlignment = Enum.TextYAlignment.Center
 bannerBody.TextColor3 = textColor
 bannerBody.Parent = banner
 
@@ -133,7 +139,50 @@ local function showNext()
 	bannerTitle.Text = string.upper(tostring(entry.Title or ""))
 	bannerTitle.TextColor3 = accent
 	bannerRule.BackgroundColor3 = accent
-	bannerBody.Text = tostring(entry.Body or "")
+
+	local isBossAnnouncement = entry.IsBoss == true or entry.Style == "Boss"
+	local hasBody = not isBossAnnouncement
+		and entry.Body ~= nil
+		and string.match(tostring(entry.Body), "%S") ~= nil
+
+	if isBossAnnouncement or (not hasBody and entry.Style ~= "Period") then
+		-- Boss announcement: positioned in the center-middle of the screen, main title only
+		banner.AnchorPoint = Vector2.new(0.5, 0.5)
+		banner.Position = UDim2.fromScale(0.5, 0.5)
+		banner.Size = UDim2.fromScale(0.7, 0.13)
+
+		bannerTitle.AnchorPoint = Vector2.new(0.5, 0.5)
+		bannerTitle.Position = UDim2.fromScale(0.5, 0.5)
+		bannerTitle.Size = UDim2.fromScale(1, 0.7)
+		bannerRule.Visible = false
+		bannerBody.Visible = false
+		bannerBody.Text = ""
+	elseif hasBody then
+		-- Announcement with body: middle-top of the screen
+		banner.AnchorPoint = Vector2.new(0.5, 0)
+		banner.Position = UDim2.fromScale(0.5, 0.13)
+		banner.Size = UDim2.fromScale(0.5, 0.11)
+
+		bannerTitle.AnchorPoint = Vector2.new(0.5, 0)
+		bannerTitle.Position = UDim2.fromScale(0.5, 0)
+		bannerTitle.Size = UDim2.fromScale(1, 0.55)
+		bannerRule.Visible = true
+		bannerBody.Visible = true
+		bannerBody.Text = tostring(entry.Body)
+	else
+		-- Period announcement without body: middle-top of the screen
+		banner.AnchorPoint = Vector2.new(0.5, 0)
+		banner.Position = UDim2.fromScale(0.5, 0.13)
+		banner.Size = UDim2.fromScale(0.5, 0.11)
+
+		bannerTitle.AnchorPoint = Vector2.new(0.5, 0.5)
+		bannerTitle.Position = UDim2.fromScale(0.5, 0.5)
+		bannerTitle.Size = UDim2.fromScale(1, 0.6)
+		bannerRule.Visible = false
+		bannerBody.Visible = false
+		bannerBody.Text = ""
+	end
+
 	bannerInk.Visible = entry.Style == "Void"
 	fade.Value = 1
 	setBannerTransparency(1)

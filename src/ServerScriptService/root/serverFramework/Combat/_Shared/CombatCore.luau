@@ -829,7 +829,9 @@ function module.RunM1(plr, cfg, opts)
 		return
 	end
 
-	local token = { cancelled = false, hitboxStart = nil, action = "M1" }
+	-- liveAt is when the hitbox opens. Boss AI times its parries to it.
+	local token =
+		{ cancelled = false, hitboxStart = nil, action = "M1", liveAt = os.clock() + windupDelay }
 	activeAttacks[char] = token
 
 	-- A swing in the juggle holds the hang through its own windup. If it misses the
@@ -1140,7 +1142,8 @@ function module.RunM2(plr, cfg, opts)
 	local isFinisher = (type(comboNow) == "number" and comboNow >= m2FinisherMinCombo)
 	local groundKnockback = makeM2Knockback(isFinisher)
 
-	local token = { cancelled = false, hitboxStart = nil, action = "M2" }
+	local token =
+		{ cancelled = false, hitboxStart = nil, action = "M2", liveAt = os.clock() + WINDUP_DELAY }
 	activeAttacks[char] = token
 	playerM2Debounces[plr] = true
 
@@ -1375,7 +1378,8 @@ function module.RunE(plr, cfg, opts)
 	end
 
 	local windupDelay = cfg.windup
-	local token = { cancelled = false, hitboxStart = nil, action = "E" }
+	local token =
+		{ cancelled = false, hitboxStart = nil, action = "E", liveAt = os.clock() + windupDelay }
 	activeAttacks[char] = token
 
 	-- An E has armor only when WeaponConfig flags it.

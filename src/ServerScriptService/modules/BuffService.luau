@@ -272,6 +272,15 @@ end
 --
 -- Return: nothing.
 function module.ClearAll(plr, charOverride)
+	local c = charOverride or (plr and plr.Character)
+	if c then
+		c:SetAttribute("ElementalEnchant", nil)
+		for _, d in ipairs(c:GetDescendants()) do
+			if d.Name == "SeerEnchantVFX" then
+				d:Destroy()
+			end
+		end
+	end
 	local bucket = active[plr]
 	if not bucket then
 		return
@@ -280,6 +289,72 @@ function module.ClearAll(plr, charOverride)
 		module.Deactivate(plr, buffName, charOverride)
 	end
 	active[plr] = nil
+end
+
+-- Applies Seer's Elemental Enchant (Fire burn DoT or Ice slow) on a landed weapon hit.
+local SpeedService = require(SSS.modules.SpeedService)
+
+local function applySeerEnchantHit(char, targetChar)
+	local enchant = char and char:GetAttribute("ElementalEnchant")
+	if not enchant or not targetChar then
+		return 0
+	end
+	local tHRP = targetChar:FindFirstChild("HumanoidRootPart")
+	local tTorso = targetChar:FindFirstChild("Torso") or tHRP
+
+	if enchant == "Fire" then
+		if tTorso then
+			local glow = RP.Magic.YellowGlow.Glow:Clone()
+			glow.Parent = tTorso
+			for _, v in ipairs(glow:GetDescendants()) do
+				if v:IsA("ParticleEmitter") then
+					v.Color = ColorSequence.new(Color3.fromRGB(255, 85, 20))
+				end
+			end
+			Debris:AddItem(glow, 1.2)
+		end
+		local burnToken = (targetChar:GetAttribute("SeerBurnToken") or 0) + 1
+		targetChar:SetAttribute("SeerBurnToken", burnToken)
+		task.spawn(function()
+			for _ = 1, 3 do
+				task.wait(0.8)
+				if
+					not targetChar
+					or not targetChar.Parent
+					or targetChar:GetAttribute("SeerBurnToken") ~= burnToken
+				then
+					break
+				end
+				local tHum = targetChar:FindFirstChild("Humanoid")
+				if not tHum or tHum.Health <= 0 then
+					break
+				end
+				damageCalculator.CalculateDamage(char, targetChar, 2.5, 0, false, nil, 0.1, 12)
+			end
+		end)
+		return 2
+	elseif enchant == "Ice" then
+		if tTorso then
+			local glow = RP.Magic.BlueGlow.Glow:Clone()
+			glow.Parent = tTorso
+			Debris:AddItem(glow, 1.2)
+		end
+		SpeedService.Push(targetChar, "FrostEnchant", 8, SpeedService.Priority.DEBUFF)
+		local frostToken = (targetChar:GetAttribute("SeerFrostToken") or 0) + 1
+		targetChar:SetAttribute("SeerFrostToken", frostToken)
+		task.delay(2.0, function()
+			if
+				targetChar
+				and targetChar.Parent
+				and targetChar:GetAttribute("SeerFrostToken") == frostToken
+			then
+				SpeedService.Pop(targetChar, "FrostEnchant")
+				targetChar:SetAttribute("SeerFrostToken", nil)
+			end
+		end)
+		return 1.5
+	end
+	return 0
 end
 
 -- Returns the first active buff def, or nil. A class has one buff skill, so buffs do
@@ -306,6 +381,8 @@ end
 -- Return: the final damage from CalculateDamage.
 function module.ApplyDamage(plr, char, targetChar, dmg, extraDmg, dmgType)
 	dmgType = dmgType or "Weapon"
+	local enchantBonus = applySeerEnchantHit(char, targetChar)
+	extraDmg = (extraDmg or 0) + enchantBonus
 	local def = plr and getActiveDef(plr)
 
 	if not def then

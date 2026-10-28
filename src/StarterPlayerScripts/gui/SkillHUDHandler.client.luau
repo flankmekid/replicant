@@ -11,7 +11,7 @@ local player = Players.LocalPlayer
 local SkillConfig = require(ReplicatedStorage.modules.SkillConfig)
 local TriggerCooldownEvent = ReplicatedStorage.remotes:WaitForChild("TriggerCooldown")
 
-local keyNames = { [1] = "Z", [2] = "X", [3] = "C", [4] = "V" }
+local keyNames = { [1] = "Z", [2] = "X", [3] = "C", [4] = "V", [5] = "T" }
 
 local playerGui = player:WaitForChild("PlayerGui")
 
@@ -147,7 +147,7 @@ local function RefreshHUD()
 		end
 	end
 
-	-- The racial skill on V.
+	-- The racial skill on V, and the awakened second racial skill on T when unlocked.
 	local stats = player:FindFirstChild("PlayerStats")
 	local raceVal = stats and stats:FindFirstChild("Race") and stats.Race.Value
 	if raceVal then
@@ -156,6 +156,16 @@ local function RefreshHUD()
 			local frame, cdBar = createSkillBar(raceSkillName, 4, true)
 			frame.Parent = container
 			activeSkillFrames[raceSkillName] = cdBar
+		end
+
+		local lineageVal = stats:FindFirstChild("LineageUnlocked")
+		if lineageVal and lineageVal.Value and SkillConfig.RaceSkillsSecond then
+			local secondSkillName = SkillConfig.RaceSkillsSecond[raceVal]
+			if secondSkillName then
+				local frame2, cdBar2 = createSkillBar(secondSkillName, 5, true)
+				frame2.Parent = container
+				activeSkillFrames[secondSkillName] = cdBar2
+			end
 		end
 	end
 
@@ -204,6 +214,15 @@ local function hookEquippedSkills()
 	end
 	equippedHooked = true
 	RefreshHUD()
+
+	local raceObj = stats:FindFirstChild("Race")
+	if raceObj then
+		raceObj:GetPropertyChangedSignal("Value"):Connect(RefreshHUD)
+	end
+	local lineageObj = stats:FindFirstChild("LineageUnlocked")
+	if lineageObj then
+		lineageObj:GetPropertyChangedSignal("Value"):Connect(RefreshHUD)
+	end
 
 	local function watchSlot(sv)
 		if sv:IsA("StringValue") then

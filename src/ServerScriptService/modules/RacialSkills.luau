@@ -1694,6 +1694,10 @@ function RacialSkills.Maw(player: Player, character: Model)
 	local hitList = {}
 
 	hitbox.HitSomeone:Connect(function(hitChars)
+		local prevCount = 0
+		for _ in pairs(hitList) do
+			prevCount += 1
+		end
 		processHit(
 			player,
 			character,
@@ -1707,6 +1711,11 @@ function RacialSkills.Maw(player: Player, character: Model)
 			nil,
 			{ GuardBreak = true }
 		)
+		for targetChar in pairs(hitList) do
+			if RacialSkills._tryMawCripple then
+				RacialSkills._tryMawCripple(character, targetChar)
+			end
+		end
 	end)
 
 	hitbox:Start()
@@ -2113,6 +2122,810 @@ function RacialSkills.Aegir(player: Player, character: Model)
 	task.delay(0.3, function()
 		hitbox:Destroy()
 		SpeedService.Pop(character, "RacialSkill")
+	end)
+end
+
+-- Maw awakened passive helper: a racial hit has a 45% chance to maim an arm (halves parry
+-- window and block posture) or a leg (disables dashes) for 8 seconds.
+local mawCrippleChance = 0.45
+local mawCrippleDuration = 8.0
+
+-- Resolves a custom KeyframeSequence from ReplicatedStorage.assets.animations or
+-- Workspace.TemplateR6.AnimSaves via KeyframeSequenceProvider (for Studio playtests before
+-- publishing), falling back to fallbackAssetId.
+local registeredKSIds: { [string]: string } = {}
+
+local function playRacialAnim(
+	character: Model,
+	animName: string,
+	ksName: string,
+	fallbackAssetId: string
+)
+	local animId = registeredKSIds[ksName]
+	if not animId then
+		local animFolder = Assets:FindFirstChild("animations")
+		local ks = animFolder and animFolder:FindFirstChild(ksName)
+		if not ks then
+			local tmpl = workspace:FindFirstChild("TemplateR6")
+			local saves = tmpl and tmpl:FindFirstChild("AnimSaves")
+			ks = saves and saves:FindFirstChild(ksName)
+		end
+		if ks and ks:IsA("KeyframeSequence") then
+			local ok, hashId = pcall(function()
+				return game:GetService("KeyframeSequenceProvider"):RegisterKeyframeSequence(ks)
+			end)
+			if ok and type(hashId) == "string" and hashId ~= "" then
+				animId = hashId
+				registeredKSIds[ksName] = hashId
+			end
+		end
+	end
+	AnimationHandler.LoadAnim(character, animName, animId or fallbackAssetId, nil, false)
+end
+
+function RacialSkills._tryMawCripple(attackerChar: Model, targetChar: Model)
+	if not attackerChar or not targetChar then
+		return
+	end
+	if not attackerChar:GetAttribute("LineageUnlocked") then
+		return
+	end
+	local tHum = targetChar:FindFirstChild("Humanoid")
+	if not tHum or tHum.Health <= 0 then
+		return
+	end
+	if targetChar:GetAttribute("CrippledArm") or targetChar:GetAttribute("CrippledLeg") then
+		return
+	end
+	if math.random() > mawCrippleChance then
+		return
+	end
+
+	local biteArm = math.random() < 0.5
+	local limbName = biteArm and "Left Arm" or "Left Leg"
+	local limb = targetChar:FindFirstChild(limbName)
+	local tHRP = targetChar:FindFirstChild("HumanoidRootPart")
+
+	if tHRP then
+		playSound(targetChar, SoundFolder:FindFirstChild("Bite"))
+		local blood = Assets.FX:FindFirstChild("BloodHitEff")
+		if blood and blood:FindFirstChild("Attachment") then
+			local clone = blood.Attachment:Clone()
+			clone.Parent = limb or tHRP
+			for _, p in ipairs(clone:GetChildren()) do
+				if p:IsA("ParticleEmitter") then
+					p:Emit(18)
+				end
+			end
+			Debris:AddItem(clone, 1.5)
+		end
+	end
+
+	if limb and limb:IsA("BasePart") then
+		limb.Transparency = 1
+	end
+
+	if biteArm then
+		targetChar:SetAttribute("CrippledArm", true)
+		task.delay(mawCrippleDuration, function()
+			if targetChar and targetChar.Parent then
+				targetChar:SetAttribute("CrippledArm", nil)
+				if limb and limb.Parent then
+					limb.Transparency = 0
+				end
+			end
+		end)
+	else
+		targetChar:SetAttribute("CrippledLeg", true)
+		targetChar:SetAttribute("DashLocked", true)
+		local token = (targetChar:GetAttribute("MawLegToken") or 0) + 1
+		targetChar:SetAttribute("MawLegToken", token)
+		task.delay(mawCrippleDuration, function()
+			if targetChar and targetChar.Parent then
+				if targetChar:GetAttribute("MawLegToken") == token then
+					targetChar:SetAttribute("CrippledLeg", nil)
+					targetChar:SetAttribute("MawLegToken", nil)
+					if not targetChar:GetAttribute("NullGazeSlowToken") then
+						targetChar:SetAttribute("DashLocked", nil)
+					end
+				end
+				if limb and limb.Parent then
+					limb.Transparency = 0
+				end
+			end
+		end)
+	end
+end
+
+-- RacialSkills.CrimsonRay() - Ancestor 2nd skill (T): fire a piercing crimson eye laser
+-- that deals damage and applies a multi-tick bleed.
+-- @player: the casting player
+-- @character: the player's character
+-- @mouseHit: where the player aimed
+--
+-- Return: nothing.
+function RacialSkills.CrimsonRay(player: Player, character: Model, mouseHit: CFrame?)
+	local hrp = character:FindFirstChild("HumanoidRootPart") :: BasePart
+	local hum = character:FindFirstChild("Humanoid") :: Humanoid
+	local head = character:FindFirstChild("Head") :: BasePart
+	if not hrp or not hum or not head then
+		return
+	end
+
+	StateHandler.SetState(character, "CantAnything", true, 1.1)
+	SpeedService.Push(character, "RacialSkill", 2, SpeedService.Priority.SKILL)
+
+	playSound(character, ReplicatedStorage.assets.sounds.DANGER)
+	local dangerShield = ReplicatedStorage.assets.FX.danger:Clone()
+	local weldCon = Instance.new("WeldConstraint", dangerShield)
+	dangerShield.Parent = character
+	dangerShield.CFrame = hrp.CFrame * CFrame.new(0, 5, 0)
+	weldCon.Part0 = hrp
+	weldCon.Part1 = dangerShield
+	game.TweenService
+		:Create(
+			dangerShield,
+			TweenInfo.new(0.1, Enum.EasingStyle.Cubic, Enum.EasingDirection.InOut),
+			{ Transparency = 1, Color = Color3.fromRGB(255, 0, 0) }
+		)
+		:Play()
+	Debris:AddItem(dangerShield, 0.5)
+
+	AnimationHandler.LoadAnim(character, "Skill", "rbxassetid://140268572655804", nil, false)
+	playSound(character, SoundFolder:FindFirstChild("ManaCharge"))
+
+	-- Crimson eye charge glow on the head.
+	local eyeGlow = ReplicatedStorage.Magic.YellowGlow.Glow:Clone()
+	eyeGlow.Parent = head
+	for _, v in ipairs(eyeGlow:GetDescendants()) do
+		if v:IsA("ParticleEmitter") then
+			v.Color = ColorSequence.new(Color3.fromRGB(255, 25, 40))
+		end
+	end
+	Debris:AddItem(eyeGlow, 1.0)
+
+	-- Hit@0.45: eye beam fires on the forward snap keyframe.
+	task.wait(0.45)
+
+	if not character.Parent or StateHandler.IsInterrupted(character) then
+		SpeedService.Pop(character, "RacialSkill")
+		return
+	end
+
+	playSound(character, SoundFolder:FindFirstChild("Gunshot"))
+	playSound(character, SoundFolder:FindFirstChild("Fire"))
+
+	local beamLength = 42
+	local originCF = hrp.CFrame
+	if mouseHit then
+		local aimVec = (mouseHit.Position - hrp.Position)
+		local flatAim = Vector3.new(aimVec.X, 0, aimVec.Z)
+		if flatAim.Magnitude > 1 then
+			originCF = CFrame.lookAt(hrp.Position, hrp.Position + flatAim.Unit)
+		end
+	end
+
+	-- Visual crimson laser beam from the eyes.
+	local beamPart = Instance.new("Part")
+	beamPart.Name = "CrimsonRayBeam"
+	beamPart.Shape = Enum.PartType.Cylinder
+	beamPart.Material = Enum.Material.Neon
+	beamPart.Color = Color3.fromRGB(220, 15, 30)
+	beamPart.Anchored = true
+	beamPart.CanCollide = false
+	beamPart.CanQuery = false
+	beamPart.CanTouch = false
+	beamPart.Size = Vector3.new(beamLength, 1.8, 1.8)
+	beamPart.CFrame = (originCF * CFrame.new(0, 1.2, -beamLength / 2))
+		* CFrame.Angles(0, math.pi / 2, 0)
+	beamPart.Parent = workspace
+
+	local corePart = beamPart:Clone()
+	corePart.Color = Color3.fromRGB(255, 190, 190)
+	corePart.Size = Vector3.new(beamLength, 0.7, 0.7)
+	corePart.Parent = workspace
+
+	game.TweenService
+		:Create(beamPart, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Transparency = 1,
+			Size = Vector3.new(beamLength, 0.2, 0.2),
+		})
+		:Play()
+	game.TweenService
+		:Create(corePart, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Transparency = 1,
+			Size = Vector3.new(beamLength, 0.05, 0.05),
+		})
+		:Play()
+	Debris:AddItem(beamPart, 0.5)
+	Debris:AddItem(corePart, 0.4)
+
+	local hitboxPart = Instance.new("Part")
+	hitboxPart.Anchored = true
+	hitboxPart.CanCollide = false
+	hitboxPart.CanQuery = false
+	hitboxPart.CanTouch = false
+	hitboxPart.Transparency = 1
+	hitboxPart.Size = Vector3.new(5, 6, beamLength)
+	hitboxPart.CFrame = originCF * CFrame.new(0, 0, -beamLength / 2)
+	hitboxPart.Parent = workspace
+	Debris:AddItem(hitboxPart, 0.35)
+
+	local hitbox = HitboxClass.new({
+		SizeOrPart = hitboxPart,
+		LookingFor = "Humanoid",
+		Blacklist = { character },
+	})
+	local hitList = {}
+
+	hitbox.HitSomeone:Connect(function(hitChars)
+		processHit(player, character, hitChars, hitList, 20, "Magic", 15, 0.85, 0, hrp)
+		-- Apply Crimson Bleed (4 ticks of 3.5 damage over 3 seconds) to every hit target.
+		for targetChar in pairs(hitList) do
+			if not hitList[targetChar .. "_bled"] and typeof(targetChar) == "Instance" then
+				hitList[targetChar .. "_bled"] = true
+				task.spawn(function()
+					for _ = 1, 4 do
+						task.wait(0.75)
+						if not targetChar or not targetChar.Parent then
+							break
+						end
+						local tHum = targetChar:FindFirstChild("Humanoid")
+						local tHRP = targetChar:FindFirstChild("HumanoidRootPart")
+						if not tHum or tHum.Health <= 0 or not tHRP then
+							break
+						end
+						dmgCalculator.CalculateDamage(
+							character,
+							targetChar,
+							3.5,
+							0,
+							false,
+							"Racial",
+							0.15,
+							10
+						)
+						local blood = Assets.FX:FindFirstChild("BloodHitEff")
+						if blood and blood:FindFirstChild("Attachment") then
+							local bClone = blood.Attachment:Clone()
+							bClone.Parent = tHRP
+							for _, emitter in ipairs(bClone:GetChildren()) do
+								if emitter:IsA("ParticleEmitter") then
+									emitter:Emit(8)
+								end
+							end
+							Debris:AddItem(bClone, 1)
+						end
+					end
+				end)
+			end
+		end
+	end)
+
+	hitbox:Start()
+
+	task.delay(0.25, function()
+		if hitbox then
+			hitbox:Destroy()
+		end
+	end)
+	task.delay(0.55, function()
+		if character and character.Parent then
+			SpeedService.Pop(character, "RacialSkill")
+		end
+	end)
+end
+
+-- RacialSkills.SkybreakerDownslam() - Aegir 2nd skill (T): dash forward to horn-impale
+-- an enemy, launch into the sky with Dragon Wings, and slam them into the earth.
+-- @player: the casting player
+-- @character: the player's character
+--
+-- Return: nothing.
+function RacialSkills.SkybreakerDownslam(player: Player, character: Model)
+	local hrp = character:FindFirstChild("HumanoidRootPart") :: BasePart
+	local hum = character:FindFirstChild("Humanoid") :: Humanoid
+	if not hrp or not hum then
+		return
+	end
+
+	local animStartClock = os.clock()
+	StateHandler.SetState(character, "CantAnything", true, 0.6)
+
+	playSound(character, ReplicatedStorage.assets.sounds.DANGER)
+	local dangerShield = ReplicatedStorage.assets.FX.danger:Clone()
+	local weldCon = Instance.new("WeldConstraint", dangerShield)
+	dangerShield.Parent = character
+	dangerShield.CFrame = hrp.CFrame * CFrame.new(0, 5, 0)
+	weldCon.Part0 = hrp
+	weldCon.Part1 = dangerShield
+	game.TweenService
+		:Create(
+			dangerShield,
+			TweenInfo.new(0.1, Enum.EasingStyle.Cubic, Enum.EasingDirection.InOut),
+			{ Transparency = 1, Color = Color3.fromRGB(255, 0, 0) }
+		)
+		:Play()
+	Debris:AddItem(dangerShield, 0.5)
+
+	AnimationHandler.LoadAnim(character, "HornLunge", "rbxassetid://139472459421394", nil, false)
+	playSound(character, SoundFolder:FindFirstChild("Step"))
+
+	-- Frame 0 -> Frame 24 (0.40s): windup until the impale event.
+	task.wait(24 / 60)
+	if not character.Parent or StateHandler.IsInterrupted(character) then
+		AnimationHandler.StopAnim(character, "HornLunge", "rbxassetid://139472459421394")
+		return
+	end
+
+	playSound(character, SoundFolder:FindFirstChild("woosh"))
+	playSound(character, SoundFolder:FindFirstChild("Dash"))
+	VFX.Wings(character:FindFirstChild("Torso") or hrp)
+
+	local lungeBV = Instance.new("BodyVelocity")
+	lungeBV.MaxForce = Vector3.new(40000, 0, 40000)
+	lungeBV.Velocity = hrp.CFrame.LookVector * 65
+	lungeBV.Parent = hrp
+	Debris:AddItem(lungeBV, 0.2)
+
+	local grabParams = {
+		SizeOrPart = Vector3.new(6, 6, 7),
+		LookingFor = "Humanoid",
+		Blacklist = { character },
+	}
+	local grabHitbox = HitboxClass.new(grabParams)
+	grabHitbox:WeldTo(hrp, CFrame.new(0, 0, -3.5))
+
+	local grabbedTarget: Model? = nil
+
+	grabHitbox.HitSomeone:Connect(function(hitChars)
+		if grabbedTarget then
+			return
+		end
+		for _, target in pairs(hitChars) do
+			local tHum = target:FindFirstChild("Humanoid") :: Humanoid
+			local tHRP = target:FindFirstChild("HumanoidRootPart") :: BasePart
+			if not tHum or tHum.Health <= 0 or not tHRP or target == character then
+				continue
+			end
+			if StateHandler.GetState(target, "Dodging") then
+				continue
+			end
+			grabbedTarget = target
+			grabHitbox:Destroy()
+			break
+		end
+	end)
+
+	grabHitbox:Start()
+	local lungeDeadline = os.clock() + 0.16
+	while not grabbedTarget and os.clock() < lungeDeadline do
+		task.wait()
+	end
+	if grabHitbox then
+		grabHitbox:Destroy()
+	end
+	if lungeBV and lungeBV.Parent then
+		lungeBV:Destroy()
+	end
+
+	if not grabbedTarget or not grabbedTarget.Parent then
+		AnimationHandler.StopAnim(character, "HornLunge", "rbxassetid://139472459421394")
+		return
+	end
+
+	local tHRP = grabbedTarget:FindFirstChild("HumanoidRootPart") :: BasePart
+	local tHum = grabbedTarget:FindFirstChild("Humanoid") :: Humanoid
+	if not tHRP or not tHum or tHum.Health <= 0 then
+		AnimationHandler.StopAnim(character, "HornLunge", "rbxassetid://139472459421394")
+		return
+	end
+
+	-- Frame 24 -> Frame 70 (0.40s -> 1.167s): impale connect, ascend, and hold airborne with enemy.
+	local remainingAnimTime = math.max(0.5, (111 / 60) - (os.clock() - animStartClock))
+	StateHandler.RemoveStates(grabbedTarget, "Blocking")
+	StateHandler.SetState(character, "CantAnything", true, remainingAnimTime)
+	StateHandler.SetState(grabbedTarget, "CantAnything", true, remainingAnimTime)
+	StateHandler.SetStun(grabbedTarget, true, remainingAnimTime, 0)
+
+	dmgCalculator.CalculateDamage(character, grabbedTarget, 12, 0, false, "Racial")
+	playSound(tHRP, ReplicatedStorage.assets.sounds:FindFirstChild("PunchHit"))
+
+	local blood = Assets.FX:FindFirstChild("BloodHitEff")
+	if blood and blood:FindFirstChild("Attachment") then
+		local bClone = blood.Attachment:Clone()
+		bClone.Parent = tHRP
+		for _, emitter in ipairs(bClone:GetChildren()) do
+			if emitter:IsA("ParticleEmitter") then
+				emitter:Emit(14)
+			end
+		end
+		Debris:AddItem(bClone, 1)
+	end
+
+	FallTracker.Reset(character)
+	FallTracker.Reset(grabbedTarget)
+
+	tHRP.CFrame = hrp.CFrame * CFrame.new(0, 0.5, -2.8) * CFrame.Angles(0, math.pi, 0)
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = hrp
+	weld.Part1 = tHRP
+	weld.Parent = hrp
+
+	VFX.Wings(character:FindFirstChild("Torso") or hrp)
+	local scaleFX = ReplicatedStorage.assets.FX.aegir.dragonEmit:Clone()
+	scaleFX.Parent = hrp
+	scaleFX:Emit(12)
+	Debris:AddItem(scaleFX, 1.2)
+
+	-- Launch into the air and keep both airborne until Frame 70 (1.167s).
+	local airBV = Instance.new("BodyVelocity")
+	airBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+	airBV.Velocity = Vector3.new(0, 65, 0) + hrp.CFrame.LookVector * 14
+	airBV.Parent = hrp
+	Debris:AddItem(airBV, 1.0)
+
+	task.wait(0.25)
+	if airBV and airBV.Parent then
+		-- Hold suspended at the apex through Frame 70.
+		airBV.Velocity = Vector3.new(0, 0, 0)
+	end
+
+	local waitToFrame70 = (70 / 60) - (os.clock() - animStartClock)
+	if waitToFrame70 > 0 then
+		task.wait(waitToFrame70)
+	end
+
+	-- Frame 70 -> Frame 73 (1.167s -> 1.217s): dive straight down to the ground for Hit event.
+	playSound(character, SoundFolder:FindFirstChild("woosh"))
+	if airBV and airBV.Parent then
+		airBV.Velocity = Vector3.new(0, -260, 0) + hrp.CFrame.LookVector * 20
+	end
+
+	local waitToFrame73 = (73 / 60) - (os.clock() - animStartClock)
+	if waitToFrame73 > 0 then
+		task.wait(waitToFrame73)
+	end
+
+	-- Frame 73 (1.217s): Hit event deals slam damage.
+	if tHum.Health > 0 then
+		dmgCalculator.CalculateDamage(character, grabbedTarget, 28, 0, false, "Racial")
+		playSound(tHRP, ReplicatedStorage.assets.sounds:FindFirstChild("PunchHit"))
+	end
+
+	local waitToFrame74 = (74 / 60) - (os.clock() - animStartClock)
+	if waitToFrame74 > 0 then
+		task.wait(waitToFrame74)
+	end
+
+	-- Frame 74 (1.233s): groundSlam event releases weld, spawns crater VFX, and triggers AoE.
+	if airBV and airBV.Parent then
+		airBV:Destroy()
+	end
+	if weld and weld.Parent then
+		weld:Destroy()
+	end
+
+	FallTracker.Reset(character)
+	FallTracker.Reset(grabbedTarget)
+
+	playSound(character, SoundFolder:FindFirstChild("GroundImpact"))
+	playSound(character, SoundFolder:FindFirstChild("GroundSlam"))
+
+	local rayParams = RaycastParams.new()
+	rayParams.FilterDescendantsInstances = { character, grabbedTarget }
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	local rayResult =
+		workspace:Raycast(hrp.Position + Vector3.new(0, 4, 0), Vector3.new(0, -35, 0), rayParams)
+	local groundPos = rayResult and rayResult.Position or (hrp.Position - Vector3.new(0, 3, 0))
+
+	local slamEff = ReplicatedStorage.assets.FX.aegir.groundSlam:Clone()
+	slamEff.Parent = workspace
+	slamEff.Position = groundPos + Vector3.new(0, 0.25, 0)
+	for _, v in pairs(slamEff.floor:GetChildren()) do
+		if v:IsA("ParticleEmitter") then
+			v:Emit(10)
+		end
+	end
+	Debris:AddItem(slamEff, 3)
+
+	if tHum.Health > 0 then
+		RagdollManager.Ragdoll(grabbedTarget, 1.6)
+	end
+
+	-- Shockwave AoE around the impact for other nearby enemies (Frames 74..111 follow-through).
+	local aoeHitbox = HitboxClass.new({
+		SizeOrPart = 10,
+		SpatialOption = "InRadius",
+		LookingFor = "Humanoid",
+		Blacklist = { character, grabbedTarget },
+	})
+	aoeHitbox:WeldTo(hrp)
+	local aoeList = {}
+	aoeHitbox.HitSomeone:Connect(function(hitChars)
+		processHit(player, character, hitChars, aoeList, 20, "Physical", 25, 1, 1.2)
+	end)
+	aoeHitbox:Start()
+	task.delay(0.2, function()
+		if aoeHitbox then
+			aoeHitbox:Destroy()
+		end
+	end)
+end
+
+-- RacialSkills.AbyssalDownslam() - Maw 2nd skill (T): leaping jaws grab that slams the
+-- victim into the ground. Damage scales with the target's current HP.
+-- @player: the casting player
+-- @character: the player's character
+--
+-- Return: nothing.
+function RacialSkills.AbyssalDownslam(player: Player, character: Model)
+	local hrp = character:FindFirstChild("HumanoidRootPart") :: BasePart
+	local hum = character:FindFirstChild("Humanoid") :: Humanoid
+	if not hrp or not hum then
+		return
+	end
+
+	local animStartClock = os.clock()
+	StateHandler.SetState(character, "CantAnything", true, 0.58)
+
+	playSound(character, ReplicatedStorage.assets.sounds.DANGER)
+	local dangerShield = ReplicatedStorage.assets.FX.danger:Clone()
+	local weldCon = Instance.new("WeldConstraint", dangerShield)
+	dangerShield.Parent = character
+	dangerShield.CFrame = hrp.CFrame * CFrame.new(0, 5, 0)
+	weldCon.Part0 = hrp
+	weldCon.Part1 = dangerShield
+	game.TweenService
+		:Create(
+			dangerShield,
+			TweenInfo.new(0.1, Enum.EasingStyle.Cubic, Enum.EasingDirection.InOut),
+			{ Transparency = 1, Color = Color3.fromRGB(255, 0, 0) }
+		)
+		:Play()
+	Debris:AddItem(dangerShield, 0.5)
+
+	playRacialAnim(character, "MawLeap", "mawAbyssalDownslam", "rbxassetid://110763167362898")
+	playSound(character, SoundFolder:FindFirstChild("Dash"))
+
+	-- Frame 0 -> Frame 22 (0.367s): low feral crouch on all fours until bite@0.367.
+	task.wait(22 / 60)
+	if not character.Parent or StateHandler.IsInterrupted(character) then
+		AnimationHandler.StopAnim(character, "MawLeap")
+		return
+	end
+
+	local mawFX = ReplicatedStorage.assets.FX.skills.MawSkill.MIDDLE:Clone()
+	mawFX.Parent = hrp
+	Debris:AddItem(mawFX, 0.7)
+	playSound(character, SoundFolder:FindFirstChild("Bite"))
+
+	local leapBV = Instance.new("BodyVelocity")
+	leapBV.MaxForce = Vector3.new(40000, 30000, 40000)
+	leapBV.Velocity = hrp.CFrame.LookVector * 58 + Vector3.new(0, 22, 0)
+	leapBV.Parent = hrp
+	Debris:AddItem(leapBV, 0.22)
+
+	local grabHitbox = HitboxClass.new({
+		SizeOrPart = Vector3.new(6, 6, 7),
+		LookingFor = "Humanoid",
+		Blacklist = { character },
+	})
+	grabHitbox:WeldTo(hrp, CFrame.new(0, 0, -3.2))
+
+	local grabbedTarget: Model? = nil
+	grabHitbox.HitSomeone:Connect(function(hitChars)
+		if grabbedTarget then
+			return
+		end
+		for _, target in pairs(hitChars) do
+			local tHum = target:FindFirstChild("Humanoid") :: Humanoid
+			local tHRP = target:FindFirstChild("HumanoidRootPart") :: BasePart
+			if not tHum or tHum.Health <= 0 or not tHRP or target == character then
+				continue
+			end
+			if StateHandler.GetState(target, "Dodging") then
+				continue
+			end
+			grabbedTarget = target
+			grabHitbox:Destroy()
+			break
+		end
+	end)
+
+	grabHitbox:Start()
+	local pounceDeadline = os.clock() + 0.18
+	while not grabbedTarget and os.clock() < pounceDeadline do
+		task.wait()
+	end
+	if grabHitbox then
+		grabHitbox:Destroy()
+	end
+	if leapBV and leapBV.Parent then
+		leapBV:Destroy()
+	end
+
+	if not grabbedTarget or not grabbedTarget.Parent then
+		AnimationHandler.StopAnim(character, "MawLeap")
+		return
+	end
+
+	local tHRP = grabbedTarget:FindFirstChild("HumanoidRootPart") :: BasePart
+	local tHum = grabbedTarget:FindFirstChild("Humanoid") :: Humanoid
+	if not tHRP or not tHum or tHum.Health <= 0 then
+		AnimationHandler.StopAnim(character, "MawLeap")
+		return
+	end
+
+	-- Guard-break on grab, weld target in jaws/claws, hoist at apex (Frame 35), then slam at Frame 50.
+	local remainingAnimTime = math.max(0.5, (87 / 60) - (os.clock() - animStartClock))
+	StateHandler.RemoveStates(grabbedTarget, "Blocking")
+	StateHandler.SetState(character, "CantAnything", true, remainingAnimTime)
+	StateHandler.SetState(grabbedTarget, "CantAnything", true, remainingAnimTime)
+	StateHandler.SetStun(grabbedTarget, true, remainingAnimTime, 0)
+
+	FallTracker.Reset(character)
+	FallTracker.Reset(grabbedTarget)
+
+	tHRP.CFrame = hrp.CFrame * CFrame.new(0, 0, -2.5) * CFrame.Angles(math.rad(75), math.pi, 0)
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = hrp
+	weld.Part1 = tHRP
+	weld.Parent = hrp
+
+	-- Wait until Frame 46 (0.767s) while hoisting victim at the apex of the pounce.
+	local waitToSlamStart = (46 / 60) - (os.clock() - animStartClock)
+	if waitToSlamStart > 0 then
+		task.wait(waitToSlamStart)
+	end
+
+	-- Frame 46 -> Frame 50 (0.833s Hit): heavy two-handed slam into the dirt.
+	local slamBV = Instance.new("BodyVelocity")
+	slamBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+	slamBV.Velocity = Vector3.new(0, -140, 0)
+	slamBV.Parent = hrp
+	Debris:AddItem(slamBV, 0.12)
+
+	local waitToFrame50 = (50 / 60) - (os.clock() - animStartClock)
+	if waitToFrame50 > 0 then
+		task.wait(waitToFrame50)
+	end
+
+	-- Frame 50 (0.833s, Hit): Damage scales with target's current HP (base 18 + 22% of current HP, capped at +45).
+	if tHum.Health > 0 then
+		local currentHPBonus = math.clamp(tHum.Health * 0.22, 0, 45)
+		dmgCalculator.CalculateDamage(
+			character,
+			grabbedTarget,
+			18 + currentHPBonus,
+			0,
+			false,
+			"Racial"
+		)
+		RacialSkills._tryMawCripple(character, grabbedTarget)
+	end
+
+	local waitToFrame51 = (51 / 60) - (os.clock() - animStartClock)
+	if waitToFrame51 > 0 then
+		task.wait(waitToFrame51)
+	end
+
+	-- Frame 51 (0.850s, groundSlam): release weld, play impact SFX/VFX, and ragdoll.
+	if slamBV and slamBV.Parent then
+		slamBV:Destroy()
+	end
+	if weld and weld.Parent then
+		weld:Destroy()
+	end
+
+	FallTracker.Reset(character)
+	FallTracker.Reset(grabbedTarget)
+
+	playSound(character, SoundFolder:FindFirstChild("GroundSlam"))
+	playSound(character, SoundFolder:FindFirstChild("GroundImpact"))
+
+	local impactVFX = ReplicatedStorage.assets.FX.skills.MawSkill.MIDDLE:Clone()
+	impactVFX.Parent = tHRP
+	Debris:AddItem(impactVFX, 0.7)
+
+	if tHum.Health > 0 then
+		RagdollManager.Ragdoll(grabbedTarget, 1.4)
+	end
+end
+
+-- RacialSkills.ElementalEnchant() - Seer 2nd skill (T): alternate between enchanting
+-- the caster's weapon with Fire (burn DoT on hit) and Ice (movement slow on hit) for 15s.
+-- @player: the casting player
+-- @character: the player's character
+--
+-- Return: nothing.
+function RacialSkills.ElementalEnchant(player: Player, character: Model)
+	local hrp = character:FindFirstChild("HumanoidRootPart") :: BasePart
+	local hum = character:FindFirstChild("Humanoid") :: Humanoid
+	if not hrp or not hum then
+		return
+	end
+
+	local nextElem = player:GetAttribute("NextSeerElement")
+	local element = (nextElem == "Ice") and "Ice" or "Fire"
+	player:SetAttribute("NextSeerElement", (element == "Fire") and "Ice" or "Fire")
+
+	local duration = 15
+
+	AnimationHandler.LoadAnim(character, "Enchant", "rbxassetid://117728887359197", nil, false)
+	playSound(character, SoundFolder:FindFirstChild("ManaCharge"))
+
+	-- Hit@0.48: blade trace completes and the elemental flourish ignites.
+	task.wait(0.48)
+	if not character.Parent or StateHandler.IsInterrupted(character) then
+		return
+	end
+	if element == "Fire" then
+		playSound(character, SoundFolder:FindFirstChild("Fire"))
+	else
+		playSound(character, SoundFolder:FindFirstChild("Crackling"))
+	end
+
+	local token = (character:GetAttribute("ElementalEnchantToken") or 0) + 1
+	character:SetAttribute("ElementalEnchantToken", token)
+	character:SetAttribute("ElementalEnchant", element)
+
+	-- Clear any previous enchant visuals before attaching new ones.
+	for _, d in ipairs(character:GetDescendants()) do
+		if d.Name == "SeerEnchantVFX" then
+			d:Destroy()
+		end
+	end
+
+	local glowTemplate = (element == "Fire") and ReplicatedStorage.Magic.YellowGlow.Glow
+		or ReplicatedStorage.Magic.BlueGlow.Glow
+	local colorTint = (element == "Fire") and Color3.fromRGB(255, 85, 20)
+		or Color3.fromRGB(80, 210, 255)
+
+	local function attachGlow(part: BasePart?)
+		if not part then
+			return
+		end
+		local g = glowTemplate:Clone()
+		g.Name = "SeerEnchantVFX"
+		g.Parent = part
+		for _, v in ipairs(g:GetDescendants()) do
+			if v:IsA("ParticleEmitter") then
+				v.Color = ColorSequence.new(colorTint)
+			end
+		end
+		Debris:AddItem(g, duration)
+	end
+
+	attachGlow(character:FindFirstChild("Right Arm") :: BasePart)
+	attachGlow(character:FindFirstChild("Left Arm") :: BasePart)
+
+	local tool = character:FindFirstChildOfClass("Tool")
+	if tool then
+		local hl = Instance.new("Highlight")
+		hl.Name = "SeerEnchantVFX"
+		hl.FillColor = colorTint
+		hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+		hl.FillTransparency = 0.45
+		hl.OutlineTransparency = 0.1
+		hl.Adornee = tool
+		hl.Parent = tool
+		Debris:AddItem(hl, duration)
+	end
+
+	task.delay(duration, function()
+		if
+			character
+			and character.Parent
+			and character:GetAttribute("ElementalEnchantToken") == token
+		then
+			character:SetAttribute("ElementalEnchant", nil)
+			for _, d in ipairs(character:GetDescendants()) do
+				if d.Name == "SeerEnchantVFX" then
+					d:Destroy()
+				end
+			end
+		end
 	end)
 end
 

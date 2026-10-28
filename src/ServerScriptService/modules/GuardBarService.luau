@@ -102,6 +102,10 @@ function GuardBarService.AddOnBlock(char, attackClass)
 	end
 
 	local amount = FILL[attackClass] or FILL.Default
+	-- Maw's arm-bite passive halves the victim's block posture (doubles guard bar fill).
+	if char:GetAttribute("CrippledArm") then
+		amount *= 2
+	end
 	local cur = get(char)
 	if cur + amount >= MAX then
 		GuardBarService.Break(char)

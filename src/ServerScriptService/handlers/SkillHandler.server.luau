@@ -60,14 +60,24 @@ CastSkillRemote.OnServerEvent:Connect(function(player, skillName, mouseHit)
 		return
 	end
 
-	-- The player owns the skill if it is their racial skill or an unlocked spell.
+	-- The player owns the skill if it is their racial skill, their unlocked awakened racial
+	-- skill, or an unlocked spell.
 	local isVerified = false
 
 	local playerRace = player:FindFirstChild("PlayerStats")
 		and player.PlayerStats:FindFirstChild("Race")
 		and player.PlayerStats.Race.Value
-	if playerRace and SkillConfig.RaceSkills[playerRace] == skillName then
+	local isPrimaryRaceSkill = playerRace and SkillConfig.RaceSkills[playerRace] == skillName
+	local isSecondRaceSkill = playerRace
+		and SkillConfig.RaceSkillsSecond
+		and SkillConfig.RaceSkillsSecond[playerRace] == skillName
+
+	if isPrimaryRaceSkill then
 		isVerified = true
+	elseif isSecondRaceSkill then
+		if DataManager.HasLineage(player, playerRace) then
+			isVerified = true
+		end
 	else
 		if DataManager.HasSpell(player, skillName) then
 			isVerified = true
@@ -84,13 +94,16 @@ CastSkillRemote.OnServerEvent:Connect(function(player, skillName, mouseHit)
 	-- spaces: "Solar Flare" is SolarFlare. The racial function runs only for the player's
 	-- own racial skill, never as a fallback for a spell without a function.
 	local funcName = string.gsub(skillName, "%s+", "")
-	local isRaceSkill = playerRace and SkillConfig.RaceSkills[playerRace] == skillName
 	local handler
 	if SkillFunctions[funcName] then
 		handler = function()
 			SkillFunctions[funcName](player)
 		end
-	elseif isRaceSkill and RacialSkills[playerRace] then
+	elseif isSecondRaceSkill and RacialSkills[funcName] then
+		handler = function()
+			RacialSkills[funcName](player, char, mouseHit)
+		end
+	elseif isPrimaryRaceSkill and RacialSkills[playerRace] then
 		handler = function()
 			RacialSkills[playerRace](player, char, mouseHit)
 		end
@@ -130,6 +143,14 @@ CastSkillRemote.OnServerEvent:Connect(function(player, skillName, mouseHit)
 
 	local cooldown = skillInfo.Cooldown or 1
 	serverCooldowns[player][skillName] = os.time() + cooldown
+
+	-- Replicate the ultimate (slot 3 / C) or racial cooldown on the character so an
+	-- awakened Seer can read it through SeerESP.
+	local _, slotIdx = SkillConfig.FindSkillSlot(skillName)
+	if slotIdx == 3 or isPrimaryRaceSkill or isSecondRaceSkill then
+		char:SetAttribute("UltCooldownEnd", workspace:GetServerTimeNow() + cooldown)
+		char:SetAttribute("UltSkillName", skillName)
+	end
 
 	reply(player, skillName, "Accepted", cooldown)
 

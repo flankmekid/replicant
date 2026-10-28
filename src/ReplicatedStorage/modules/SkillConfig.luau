@@ -47,6 +47,14 @@ SkillConfig.RaceSkills = {
 	["Aegir"] = "Draco Kick",
 }
 
+-- The awakened second racial skill on T, unlocked by each race's lineage quest.
+SkillConfig.RaceSkillsSecond = {
+	["Ancestor"] = "Crimson Ray",
+	["Aegir"] = "Skybreaker Downslam",
+	["Maw"] = "Abyssal Downslam",
+	["Seer"] = "Elemental Enchant",
+}
+
 -- The cost, cooldown, and type of every skill.
 SkillConfig.Skills = {
 	-- Dragon Slayer.
@@ -103,6 +111,12 @@ SkillConfig.Skills = {
 	["Vampire Drain"] = { Mana = 15, Cooldown = 20 }, -- Caelum.
 	["Jury-Rigged Bomb"] = { Mana = 5, Cooldown = 30 }, -- Virdis.
 	["Draco Kick"] = { Mana = 25, Cooldown = 10 }, -- Aegir.
+
+	-- Awakened second racial skills (T).
+	["Crimson Ray"] = { Mana = 35, Cooldown = 18 }, -- Ancestor.
+	["Skybreaker Downslam"] = { Mana = 35, Cooldown = 20, HyperArmorDuration = 1.85 }, -- Aegir.
+	["Abyssal Downslam"] = { Mana = 35, Cooldown = 22, HyperArmorDuration = 1.45 }, -- Maw.
+	["Elemental Enchant"] = { Mana = 30, Cooldown = 22, Type = "Buff" }, -- Seer.
 }
 
 -- The family of each weapon. Branch weapons share the family of their seed weapon, so

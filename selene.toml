@@ -2,6 +2,7 @@ std = "roblox"
 
 exclude = [
 	"src/ReplicatedStorage/TopbarPlus/**",
+	"src/ReplicatedStorage/Packages/**",
 	"src/ReplicatedStorage/modules/SmartBone/**",
 	"src/ReplicatedStorage/modules/CameraShaker/**",
 	"src/ReplicatedStorage/modules/hitboxClass/**",

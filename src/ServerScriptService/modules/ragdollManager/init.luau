@@ -5,6 +5,25 @@
 
 local Manager = {}
 local M = require(script.RagdollModule)
+local ChronoService = require(game:GetService("ServerScriptService").modules.ChronoService)
+
+-- Only the network owner runs a Humanoid's states, and a client near an NPC usually owns
+-- it. So the server holds a ragdolled NPC until it stands again. Without that, the
+-- client ignores Physics and GettingUp, and a body that the server laid down while it
+-- owned it (after a grab, say) stays down when a client takes it back.
+
+-- The latest hold on each NPC, so an older ragdoll cannot give back a body that a
+-- newer one still holds.
+local holds = setmetatable({}, { __mode = "k" })
+-- Seconds from GettingUp until the body goes back to its usual owner.
+local standTime = 1
+
+local function holdOnServer(root)
+	if root and root:CanSetNetworkOwnership() then
+		root:SetNetworkOwner(nil)
+	end
+end
+
 -- ragdollManager.Ragdoll() - ragdoll a character
 -- @self: the character, passed as the first argument
 -- @Duration: seconds until the character gets up, or nil to stay down
@@ -30,7 +49,14 @@ function Manager:Ragdoll(Duration)
 		if not Hum then
 			return
 		end
+		local root = self:FindFirstChild("HumanoidRootPart")
+		local hold = (holds[self] or 0) + 1
+		holds[self] = hold
+		holdOnServer(root)
+
 		Hum:SetStateEnabled(Enum.HumanoidStateType.GettingUp, false)
+		-- The last get-up turned Physics off.
+		Hum:SetStateEnabled(Enum.HumanoidStateType.Physics, true)
 		Hum:ChangeState(Enum.HumanoidStateType.Physics)
 
 		if Duration then
@@ -42,9 +68,18 @@ function Manager:Ragdoll(Duration)
 				if self:GetAttribute("Downed") then
 					return
 				end
+				holdOnServer(root)
 				Hum:SetStateEnabled(Enum.HumanoidStateType.GettingUp, true)
 				Hum:ChangeState(Enum.HumanoidStateType.GettingUp)
 				Hum:SetStateEnabled(Enum.HumanoidStateType.Physics, false)
+
+				task.delay(standTime, function()
+					if holds[self] ~= hold or not self.Parent or self:GetAttribute("Ragdolled") then
+						return
+					end
+					holds[self] = nil
+					ChronoService.ReturnOwnership(self)
+				end)
 			end)
 		end
 	else

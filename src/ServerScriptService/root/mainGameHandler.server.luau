@@ -612,7 +612,14 @@ Players.PlayerAdded:Connect(function(player)
 		task.wait(0.3)
 
 		TitleManager.CheckSpecUnlock(player)
-		TitleManager.UpdateAura(player, DataManager.GetCurrentTitle())
+		local currentTitle = player:GetAttribute("Title")
+		if not currentTitle or currentTitle == "" then
+			currentTitle = DataManager.GetCurrentTitle(player)
+			if currentTitle and currentTitle ~= "" then
+				player:SetAttribute("Title", currentTitle)
+			end
+		end
+		TitleManager.UpdateAura(player, currentTitle)
 
 		HandleCharacterLoad(player, character)
 		applyStats(character)

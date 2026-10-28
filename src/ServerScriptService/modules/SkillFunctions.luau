@@ -2044,14 +2044,15 @@ function module.Messatsu(player)
 					end
 				end
 
-				for i, v in pairs(character:GetChildren()) do
-					if v:IsA("BasePart") then
-						v.CanCollide = false
-					end
-				end
-				for i, v in pairs(targetChar:GetChildren()) do
-					if v:IsA("BasePart") then
-						v.CanCollide = false
+				-- Remember each part's collision, so the throw gives back what the grab took. A
+				-- boss's trappings, such as Caelis's crown shards, must stay without it.
+				local collisions = {}
+				for _, model in ipairs({ character, targetChar }) do
+					for _, v in ipairs(model:GetChildren()) do
+						if v:IsA("BasePart") then
+							collisions[v] = v.CanCollide
+							v.CanCollide = false
+						end
 					end
 				end
 
@@ -2111,15 +2112,8 @@ function module.Messatsu(player)
 					weld:Destroy()
 					weld = nil
 				end
-				for i, v in pairs(character:GetChildren()) do
-					if v:IsA("Part") then
-						v.CanCollide = true
-					end
-				end
-				for i, v in pairs(targetChar:GetChildren()) do
-					if v:IsA("Part") then
-						v.CanCollide = true
-					end
+				for part, canCollide in pairs(collisions) do
+					part.CanCollide = canCollide
 				end
 
 				humanoid.AutoRotate = true

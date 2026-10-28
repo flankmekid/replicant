@@ -124,7 +124,7 @@ RaceConfig.Races = {
 	},
 
 	["Seer"] = {
-		Rarity = "Epic",
+		Rarity = "Legendary",
 		Stats = { ESP = true, HPBoost = 10, DefenseBoost = 1.2, ManaBoost = 2 },
 		Visuals = {
 			InvisibleHead = true,

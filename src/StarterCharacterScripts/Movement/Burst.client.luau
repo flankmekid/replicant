@@ -37,8 +37,11 @@ local function onInput(_, inputState)
 	BurstRemote:FireServer()
 end
 
+-- Burst on T is disabled because T is now the awakened second racial ability keybind.
+local BURST_ENABLED = false
+
 UserInputService.InputBegan:Connect(function(input, gpe)
-	if gpe then
+	if not BURST_ENABLED or gpe then
 		return
 	end
 	if input.KeyCode == Enum.KeyCode.T then

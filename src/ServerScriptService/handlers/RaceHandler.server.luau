@@ -479,6 +479,11 @@ local function ApplyRacePassives(char, raceName)
 			char:SetAttribute(attrName, nil)
 		end
 	end
+
+	local plr = Players:GetPlayerFromCharacter(char)
+	if plr then
+		char:SetAttribute("LineageUnlocked", DataManager.HasLineage(plr, raceName) or nil)
+	end
 end
 
 local function rollRace(player)
@@ -665,7 +670,152 @@ for _, player in ipairs(Players:GetPlayers()) do
 		task.spawn(function()
 			if WaitForData(player) then
 				UpdateCharacterVisuals(player)
+				local profile = DataManager.GetProfile(player)
+				local race = profile and profile.Data.Race or "Human"
+				ApplyRacePassives(player.Character, race)
 			end
 		end)
 	end
+end
+
+-- Debug chat commands for testing lineage unlocks and races in Studio or on developer accounts.
+local RunService = game:GetService("RunService")
+
+local function isDevPlayer(player)
+	if RunService:IsStudio() then
+		return true
+	end
+	for _, id in pairs(DevConfig.UserIds) do
+		if player.UserId == id then
+			return true
+		end
+	end
+	return false
+end
+
+local function findCanonicalRace(inputName)
+	if not inputName then
+		return nil
+	end
+	local lower = string.lower(inputName)
+	for raceName in pairs(RaceConfig.Races) do
+		if string.lower(raceName) == lower then
+			return raceName
+		end
+	end
+	return nil
+end
+
+local function applyRaceDirectly(player, newRace)
+	local raceInfo = RaceConfig.Races[newRace]
+	if not raceInfo then
+		return
+	end
+	local newFace = GetRandomFace(newRace)
+	DataManager.SetFace(player, newFace)
+	DataManager.SetRaceStats(player, newRace, raceInfo.Stats)
+	DataManager.MarkRaceSeen(player, newRace)
+
+	local statsFolder = player:FindFirstChild("PlayerStats")
+	if statsFolder then
+		if statsFolder:FindFirstChild("Race") then
+			statsFolder.Race.Value = newRace
+		end
+		local function setVal(name, value)
+			local obj = statsFolder:FindFirstChild(name)
+			if obj then
+				obj.Value = value
+			end
+		end
+		local s = raceInfo.Stats
+		setVal("HPBoost", s.HPBoost or 0)
+		setVal("ManaBoost", s.ManaBoost or 1)
+		setVal("DefenseBoost", s.DefenseBoost or 1)
+		setVal("LiturgyMultiplier", s.LiturgyMultiplier or 1)
+		setVal("RegenMultiplier", s.RegenMultiplier or 1)
+		setVal("JumpBoost", s.JumpBoost or 1)
+		setVal("DashDuration", s.DashDuration or 0.2)
+		setVal("SlideDuration", s.SlideDuration or 2.0)
+
+		if statsFolder:FindFirstChild("MaxMana") then
+			local baseMana = 100
+			local newMax = baseMana * (s.ManaBoost or 1)
+			statsFolder.MaxMana.Value = newMax
+			statsFolder.Mana.Value = newMax
+		end
+	end
+
+	if player.Character then
+		ApplyRacePassives(player.Character, newRace)
+		local BuffService = require(game.ServerScriptService.modules.BuffService)
+		BuffService.ClearAll(player, player.Character)
+		UpdateCharacterVisuals(player)
+		if _G.ApplyStats then
+			_G.ApplyStats(player.Character)
+		end
+	end
+end
+
+local function onDebugChatted(player, message)
+	if not isDevPlayer(player) then
+		return
+	end
+	local trimmed = message:gsub("^%s+", ""):gsub("%s+$", "")
+	local cmd, arg = trimmed:match("^[/!](%w+)%s*(.*)$")
+	if not cmd then
+		return
+	end
+	cmd = string.lower(cmd)
+	arg = arg and arg:gsub("^%s+", ""):gsub("%s+$", "") or ""
+
+	if cmd == "lineage" then
+		local profile = DataManager.GetProfile(player)
+		if not profile then
+			return
+		end
+		local currentRace = profile.Data.Race or "Human"
+		local argLower = string.lower(arg)
+
+		if argLower == "all" then
+			for raceName in pairs(RaceConfig.Races) do
+				DataManager.SetLineageUnlocked(player, raceName, true)
+			end
+			print(`[LineageDebug] Unlocked lineage for ALL races for {player.Name}.`)
+		elseif argLower == "lock" or argLower == "off" then
+			DataManager.SetLineageUnlocked(player, currentRace, false)
+			print(`[LineageDebug] Locked lineage for {currentRace} ({player.Name}).`)
+		elseif argLower == "unlock" or argLower == "on" then
+			DataManager.SetLineageUnlocked(player, currentRace, true)
+			print(`[LineageDebug] Unlocked lineage for {currentRace} ({player.Name}).`)
+		elseif arg ~= "" then
+			local targetRace = findCanonicalRace(arg)
+			if targetRace then
+				local nextState = not DataManager.HasLineage(player, targetRace)
+				DataManager.SetLineageUnlocked(player, targetRace, nextState)
+				print(`[LineageDebug] {targetRace} lineage = {nextState} for {player.Name}.`)
+			end
+		else
+			local nextState = not DataManager.HasLineage(player, currentRace)
+			DataManager.SetLineageUnlocked(player, currentRace, nextState)
+			print(`[LineageDebug] Toggled {currentRace} lineage = {nextState} for {player.Name}.`)
+		end
+	elseif cmd == "setrace" or cmd == "race" then
+		local targetRace = findCanonicalRace(arg)
+		if targetRace then
+			applyRaceDirectly(player, targetRace)
+			print(`[LineageDebug] Set {player.Name}'s race to {targetRace}.`)
+		end
+	end
+end
+
+Players.PlayerAdded:Connect(function(player)
+	player.Chatted:Connect(function(msg)
+		onDebugChatted(player, msg)
+	end)
+end)
+
+for _, player in ipairs(Players:GetPlayers()) do
+	player.Chatted:Connect(function(msg)
+		onDebugChatted(player, msg)
+	end)
 end

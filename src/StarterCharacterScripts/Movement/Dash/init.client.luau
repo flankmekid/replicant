@@ -319,8 +319,22 @@ local function tryDash()
 	anim:Play()
 	soundToPlay:Play()
 
+	local stats = Player:FindFirstChild("PlayerStats")
+	local raceVal = stats and stats:FindFirstChild("Race") and stats.Race.Value
+	local lineageUnlocked = Char:GetAttribute("LineageUnlocked") == true
+		or (
+			stats
+			and stats:FindFirstChild("LineageUnlocked")
+			and stats.LineageUnlocked.Value == true
+		)
+	local isBatBlink = lineageUnlocked and raceVal == "Ancestor"
+	local isSeerStealth = lineageUnlocked and raceVal == "Seer"
+
 	if isAirborne then
 		SpawnAirEffects(particleDir)
+		if isBatBlink or isSeerStealth then
+			script.Effect:FireServer()
+		end
 	else
 		script.Effect:FireServer()
 	end
@@ -340,7 +354,10 @@ local function tryDash()
 	alignOrientation.CFrame = HumRP.CFrame
 	alignOrientation.RigidityEnabled = true
 
-	task.delay(dashConfig.Duration, function()
+	-- Awakened Ancestors get a longer Bat Blink dash (0.42s instead of 0.30s).
+	local activeDuration = isBatBlink and (dashConfig.Duration * 1.4) or dashConfig.Duration
+
+	task.delay(activeDuration, function()
 		linearVelocity:Destroy()
 		alignOrientation:Destroy()
 		attachment:Destroy()

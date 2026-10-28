@@ -17,6 +17,7 @@ local DownedManager = require(ServerScriptService.modules.DownedManager)
 local ParryService = require(ServerScriptService.modules.parryService)
 local IchorDrops = require(ServerScriptService.modules.IchorDrops)
 local PartyService = require(ServerScriptService.modules.PartyService)
+local ChronoService = require(ServerScriptService.modules.ChronoService)
 
 local MobAI = {}
 
@@ -1548,6 +1549,7 @@ function MobAI.Spawn(mobName, spawnCFrame)
 
 	MobAI.Register(mob)
 	startLOSCache(mob)
+	ChronoService.Track(model)
 
 	local deathConn
 	deathConn = hum.Died:Connect(function()
