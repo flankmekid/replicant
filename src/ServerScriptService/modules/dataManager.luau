@@ -8,6 +8,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 local Debris = game:GetService("Debris")
+local RunService = game:GetService("RunService")
 
 local ProfileStore = require(game.ServerScriptService.modules:WaitForChild("ProfileStore"))
 local StatScaling = require(game.ReplicatedStorage.modules:WaitForChild("StatScaling"))
@@ -443,10 +444,12 @@ end
 --
 -- Return: nothing. Yields until the session starts.
 function module.PlayerAdded(player)
+	local isStudio = RunService:IsStudio()
 	local profile = GameProfileStore:StartSessionAsync(tostring(player.UserId), {
 		Cancel = function()
 			return player.Parent ~= Players
 		end,
+		Steal = isStudio,
 	})
 
 	if profile ~= nil then
@@ -1237,12 +1240,20 @@ function module.EquipLoadout(player, character)
 					)
 			end
 
-			if
-				not toolTemplate and (itemName == "Primal Offering" or itemName == "PrimalOffering")
-			then
-				local PrimalOfferingAsset =
-					require(game:GetService("ServerScriptService").modules.PrimalOfferingAsset)
-				toolTemplate = PrimalOfferingAsset.GetOrCreate()
+			if not toolTemplate then
+				local ReplicatedStorage = game:GetService("ReplicatedStorage")
+				local TrinketConfig = require(ReplicatedStorage.modules.TrinketConfig)
+				local trinketDef = TrinketConfig.GetTrinket(itemName)
+				if trinketDef then
+					local TrinketAsset =
+						require(game:GetService("ServerScriptService").modules.TrinketAsset)
+					toolTemplate = TrinketAsset.CreateTrinketTool(trinketDef)
+					if
+						equipmentFolder and not equipmentFolder:FindFirstChild(toolTemplate.Name)
+					then
+						toolTemplate.Parent = equipmentFolder
+					end
+				end
 			end
 
 			if toolTemplate then

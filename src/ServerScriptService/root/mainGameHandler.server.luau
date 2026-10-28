@@ -44,7 +44,10 @@ local stopWeaponIdleEvent = eventsFolder:WaitForChild("StopWeaponIdle")
 
 local weaponFolder = ServerStorage:WaitForChild("Weapons")
 local equipmentFolder = ServerStorage:WaitForChild("Equipment")
-require(ServerScriptService.modules.PrimalOfferingAsset).GetOrCreate()
+pcall(function()
+	require(ServerScriptService.modules.PrimalOfferingAsset).GetOrCreate()
+	require(ServerScriptService.modules.TrinketAsset).EnsureAllTools()
+end)
 local menuSpawnName = "MenuSpawn"
 local raceSpawnsFolderName = "raceSpawns"
 local tutorialSpawnLoc = workspace:WaitForChild("tutorialSpawn"):WaitForChild("Spawn")
@@ -274,9 +277,12 @@ _G.ApplyStats = applyStats
 local function WaitForData(player)
 	local timeout = 0
 	while not DataManager.GetProfile(player) do
+		if not player or not player.Parent then
+			return false
+		end
 		task.wait(0.2)
 		timeout += 0.2
-		if timeout > 30 then
+		if timeout > 60 then
 			return false
 		end
 	end
@@ -596,19 +602,19 @@ local function LoadInventory(player)
 	InventoryManager.new(player, savedData)
 end
 
-Players.PlayerAdded:Connect(function(player)
+local function setupPlayer(player)
 	player:SetAttribute("HasPressedPlay", false)
 	task.spawn(function()
 		DataManager.PlayerAdded(player)
 	end)
-	task.delay(0.2, function()
+	task.spawn(function()
 		LoadInventory(player)
 	end)
 	task.delay(5, function()
 		StartPositionTracker(player)
 	end)
 
-	player.CharacterAdded:Connect(function(character)
+	local function onCharacterAdded(character)
 		-- Clear the buffs of the previous life, so they do not carry over to the new body.
 		BuffService.ClearAll(player, nil)
 
@@ -624,7 +630,11 @@ Players.PlayerAdded:Connect(function(player)
 			BuffService.ClearAll(player, character)
 		end)
 
-		WaitForData(player)
+		local dataLoaded = WaitForData(player)
+		if not dataLoaded then
+			warn(`[mainGameHandler] Data timed out loading for {player.Name}`)
+			return
+		end
 		task.wait(0.3)
 
 		TitleManager.CheckSpecUnlock(player)
@@ -645,8 +655,14 @@ Players.PlayerAdded:Connect(function(player)
 		if hum then
 			hum.Health = hum.MaxHealth
 		end
-		player:FindFirstChild("PlayerStats").Mana.Value =
-			player:FindFirstChild("PlayerStats").MaxMana.Value
+		local playerStats = player:FindFirstChild("PlayerStats")
+		if
+			playerStats
+			and playerStats:FindFirstChild("Mana")
+			and playerStats:FindFirstChild("MaxMana")
+		then
+			playerStats.Mana.Value = playerStats.MaxMana.Value
+		end
 
 		-- Wait for the saved weapon to reach the Backpack before equipping, for at most
 		-- 3 seconds.
@@ -679,8 +695,18 @@ Players.PlayerAdded:Connect(function(player)
 		-- RaceHandler waits for this attribute before it writes the appearance, so its
 		-- CleanAccessories cannot remove the inventory visuals. See docs/systems-design.md.
 		character:SetAttribute("BaseSetupComplete", true)
-	end)
-end)
+	end
+
+	if player.Character then
+		task.spawn(onCharacterAdded, player.Character)
+	end
+	player.CharacterAdded:Connect(onCharacterAdded)
+end
+
+for _, player in ipairs(Players:GetPlayers()) do
+	task.spawn(setupPlayer, player)
+end
+Players.PlayerAdded:Connect(setupPlayer)
 
 Players.PlayerRemoving:Connect(function(player)
 	hotbarDebounce[player] = nil
