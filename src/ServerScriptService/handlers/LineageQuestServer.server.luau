@@ -15,6 +15,10 @@ local StoryBoss = require(ServerScriptService.modules.StoryBoss)
 local VoidVisuals = require(ServerScriptService.modules.VoidVisuals)
 local WorldAnchors = require(ReplicatedStorage.modules.WorldAnchors)
 local WorldEvents = require(ServerScriptService.modules.WorldEvents)
+local PrimalOfferingAsset = require(ServerScriptService.modules.PrimalOfferingAsset)
+
+-- Ensure the physical Primal Offering tool model is available in ServerStorage.Equipment
+PrimalOfferingAsset.GetOrCreate()
 
 local questSystem = ReplicatedStorage:WaitForChild("QuestSystem")
 local lineageRemote = questSystem:FindFirstChild("LineageEvent")

@@ -13,6 +13,10 @@ local QuestManager = require(ServerScriptService.modules.QuestServer)
 local WorldEvents = require(ServerScriptService.modules.WorldEvents)
 local QuestItemReward = ReplicatedStorage.QuestSystem:WaitForChild("QuestItemReward")
 local InventoryManager = require(ServerScriptService.modules:WaitForChild("inventoryManager"))
+local PrimalOfferingAsset = require(ServerScriptService.modules.PrimalOfferingAsset)
+
+-- Ensure the physical tool prefab is ready in ServerStorage.Equipment
+PrimalOfferingAsset.GetOrCreate()
 
 local ItemRewardManager = {}
 
@@ -67,15 +71,36 @@ local itemHandlers = {
 
 	-- Dropped by world mobs for a Maw on the Lineage_Maw offering step.
 	PrimalOffering = function(player)
+		local stats = player:FindFirstChild("PlayerStats")
+		local race = stats and stats:FindFirstChild("Race") and stats.Race.Value
 		local step = QuestManager.GetStep(player, "Lineage_Maw")
-		if step == nil or step > 2 then
+
+		-- Only players of the Maw race or actively on the Lineage_Maw quest receive offerings.
+		if race ~= "Maw" and step == nil then
 			return
 		end
-		QuestManager.Signal(player, "EnemyDrop:PrimalOffering")
-		local newStep = QuestManager.GetStep(player, "Lineage_Maw") or (step + 1)
+
+		local inv = InventoryManager.GetInventory(player)
+		if inv then
+			inv:AddItem("Primal Offering", 1)
+		end
+
+		if step ~= nil and step <= 2 then
+			QuestManager.Signal(player, "EnemyDrop:PrimalOffering")
+			local newStep = QuestManager.GetStep(player, "Lineage_Maw") or (step + 1)
+			WorldEvents.Announce(
+				"Primal Offering Claimed",
+				`({math.min(newStep, 3)}/3) Offerings gathered for the Primal Altar.`,
+				Color3.fromRGB(155, 70, 235),
+				{ player },
+				"Void"
+			)
+			return
+		end
+
 		WorldEvents.Announce(
 			"Primal Offering Claimed",
-			`({math.min(newStep, 3)}/3) Offerings gathered for the Primal Altar.`,
+			"A sacred offering of ancient marrow was added to your inventory.",
 			Color3.fromRGB(155, 70, 235),
 			{ player },
 			"Void"

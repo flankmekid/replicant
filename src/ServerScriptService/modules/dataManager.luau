@@ -1231,6 +1231,18 @@ function module.EquipLoadout(player, character)
 			end
 			if not toolTemplate and equipmentFolder then
 				toolTemplate = equipmentFolder:FindFirstChild(itemName)
+					or (
+						itemName == "PrimalOffering"
+						and equipmentFolder:FindFirstChild("Primal Offering")
+					)
+			end
+
+			if
+				not toolTemplate and (itemName == "Primal Offering" or itemName == "PrimalOffering")
+			then
+				local PrimalOfferingAsset =
+					require(game:GetService("ServerScriptService").modules.PrimalOfferingAsset)
+				toolTemplate = PrimalOfferingAsset.GetOrCreate()
 			end
 
 			if toolTemplate then
@@ -1593,25 +1605,65 @@ function module.HasItem(player, itemName)
 		return false
 	end
 
+	local function matchName(name)
+		return name == itemName
+			or (itemName == "PrimalOffering" and name == "Primal Offering")
+			or (itemName == "Primal Offering" and name == "PrimalOffering")
+	end
+
 	for _, item in ipairs(invData.Items or {}) do
-		if item.Name == itemName then
+		if matchName(item.Name) then
 			return true
 		end
 	end
 
 	for _, item in pairs(invData.Hotbar or {}) do
-		if item and item.Name == itemName then
+		if item and matchName(item.Name) then
 			return true
 		end
 	end
 
 	for _, item in pairs(invData.Equipment or {}) do
-		if item and item.Name == itemName then
+		if item and matchName(item.Name) then
 			return true
 		end
 	end
 
 	return false
+end
+
+-- dataManager.GetItemCount() - count total copies of an item in inventory and hotbar
+-- @player: the player
+-- @itemName: the item name
+--
+-- Return: count of owned items.
+function module.GetItemCount(player, itemName)
+	local profile = Profiles[player]
+	if not profile or not profile.Data.InventoryData then
+		return 0
+	end
+
+	local count = 0
+	local invData = profile.Data.InventoryData
+	local function matchName(name)
+		return name == itemName
+			or (itemName == "PrimalOffering" and name == "Primal Offering")
+			or (itemName == "Primal Offering" and name == "PrimalOffering")
+	end
+
+	for _, item in ipairs(invData.Items or {}) do
+		if matchName(item.Name) then
+			count += (item.Amount or 1)
+		end
+	end
+
+	for _, item in pairs(invData.Hotbar or {}) do
+		if item and matchName(item.Name) then
+			count += (item.Amount or 1)
+		end
+	end
+
+	return count
 end
 
 -- dataManager.UnlockSpell() - give a player a skill

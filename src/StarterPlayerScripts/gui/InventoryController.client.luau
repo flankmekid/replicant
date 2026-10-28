@@ -111,7 +111,16 @@ local function ShowTooltip(itemData)
 	TooltipTitle.Text = itemData.Name
 	if itemData.Category then
 		TooltipSub.Visible = true
-		TooltipSub.Text = "Slot: " .. tostring(itemData.Category)
+		if
+			itemData.Category == "Head"
+			or itemData.Category == "Torso"
+			or itemData.Category == "Legs"
+			or itemData.Category == "Back"
+		then
+			TooltipSub.Text = "Slot: " .. tostring(itemData.Category)
+		else
+			TooltipSub.Text = "Type: " .. tostring(itemData.Category)
+		end
 		Tooltip.Size = UDim2.fromOffset(160, 44)
 	else
 		TooltipSub.Visible = false

@@ -82,8 +82,16 @@ end
 -- Return: true if the item exists, false otherwise.
 function InventoryManager:AddItem(toolName, amount)
 	amount = amount or 1
+	local equipmentFolder = ServerStorage:FindFirstChild("Equipment")
 	local toolPrefab = ServerStorage.Weapons:FindFirstChild(toolName)
-		or ServerStorage:FindFirstChild("Equipment"):FindFirstChild(toolName)
+		or (equipmentFolder and equipmentFolder:FindFirstChild(toolName))
+
+	if not toolPrefab and (toolName == "PrimalOffering" or toolName == "Primal Offering") then
+		local PrimalOfferingAsset =
+			require(game:GetService("ServerScriptService").modules.PrimalOfferingAsset)
+		toolPrefab = PrimalOfferingAsset.GetOrCreate()
+		toolName = "Primal Offering"
+	end
 
 	if not toolPrefab then
 		return false
@@ -557,6 +565,111 @@ function InventoryManager:MoveItem(itemId, sourceType, sourceIndex, targetType, 
 	return true
 end
 
+-- InventoryManager:CountItem() - count total copies of an item in inventory and hotbar
+-- @itemName: the item name
+--
+-- Return: number of owned copies.
+function InventoryManager:CountItem(itemName)
+	local total = 0
+	for _, item in ipairs(self.Inventory) do
+		if
+			item.Name == itemName
+			or (itemName == "PrimalOffering" and item.Name == "Primal Offering")
+		then
+			total += (item.Amount or 1)
+		end
+	end
+	for _, item in pairs(self.Hotbar) do
+		if
+			item
+			and (
+				item.Name == itemName
+				or (itemName == "PrimalOffering" and item.Name == "Primal Offering")
+			)
+		then
+			total += (item.Amount or 1)
+		end
+	end
+	return total
+end
+
+-- InventoryManager:ConsumeItem() - remove an amount of an item across inventory and hotbar
+-- @itemName: the item name
+-- @amount: amount to consume (defaults to 1)
+--
+-- Return: true if consumed, false if player does not have enough.
+function InventoryManager:ConsumeItem(itemName, amount)
+	amount = amount or 1
+	if self:CountItem(itemName) < amount then
+		return false
+	end
+
+	local remaining = amount
+	for i = #self.Inventory, 1, -1 do
+		local item = self.Inventory[i]
+		if
+			item.Name == itemName
+			or (itemName == "PrimalOffering" and item.Name == "Primal Offering")
+		then
+			local curAmount = item.Amount or 1
+			if curAmount <= remaining then
+				remaining -= curAmount
+				self:ClearFromQuickSlots(item.Id)
+				table.remove(self.Inventory, i)
+			else
+				item.Amount = curAmount - remaining
+				remaining = 0
+			end
+			if remaining <= 0 then
+				break
+			end
+		end
+	end
+
+	if remaining > 0 then
+		for slot, item in pairs(self.Hotbar) do
+			if
+				item
+				and (
+					item.Name == itemName
+					or (itemName == "PrimalOffering" and item.Name == "Primal Offering")
+				)
+			then
+				local curAmount = item.Amount or 1
+				if curAmount <= remaining then
+					remaining -= curAmount
+					self.Hotbar[slot] = nil
+				else
+					item.Amount = curAmount - remaining
+					remaining = 0
+				end
+				if remaining <= 0 then
+					break
+				end
+			end
+		end
+	end
+
+	if self:CountItem(itemName) <= 0 then
+		local physicalName = (itemName == "PrimalOffering" and "Primal Offering") or itemName
+		local backpack = self.Player:FindFirstChild("Backpack")
+		local starterGear = self.Player:FindFirstChild("StarterGear")
+		local char = self.Player.Character
+		if backpack and backpack:FindFirstChild(physicalName) then
+			backpack[physicalName]:Destroy()
+		end
+		if starterGear and starterGear:FindFirstChild(physicalName) then
+			starterGear[physicalName]:Destroy()
+		end
+		if char and char:FindFirstChild(physicalName) then
+			char[physicalName]:Destroy()
+		end
+	end
+
+	self:SaveState()
+	return true
+end
+
 -- InventoryManager:RemoveItem() - remove an amount of an item from the grid
 -- @itemId: the item ID
 -- @amount: the amount to remove
@@ -785,7 +898,15 @@ end
 -- a weapon. The client UI uses it for tooltips and click-to-equip.
 local function GetItemCategory(itemName)
 	local equipmentFolder = ServerStorage:FindFirstChild("Equipment")
-	local prefab = equipmentFolder and equipmentFolder:FindFirstChild(itemName)
+	local prefab = (equipmentFolder and equipmentFolder:FindFirstChild(itemName))
+		or ServerStorage.Weapons:FindFirstChild(itemName)
+
+	if not prefab and (itemName == "PrimalOffering" or itemName == "Primal Offering") then
+		local PrimalOfferingAsset =
+			require(game:GetService("ServerScriptService").modules.PrimalOfferingAsset)
+		prefab = PrimalOfferingAsset.GetOrCreate()
+	end
+
 	if prefab then
 		return prefab:GetAttribute("ItemType")
 	end

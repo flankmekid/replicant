@@ -44,6 +44,7 @@ local stopWeaponIdleEvent = eventsFolder:WaitForChild("StopWeaponIdle")
 
 local weaponFolder = ServerStorage:WaitForChild("Weapons")
 local equipmentFolder = ServerStorage:WaitForChild("Equipment")
+require(ServerScriptService.modules.PrimalOfferingAsset).GetOrCreate()
 local menuSpawnName = "MenuSpawn"
 local raceSpawnsFolderName = "raceSpawns"
 local tutorialSpawnLoc = workspace:WaitForChild("tutorialSpawn"):WaitForChild("Spawn")
