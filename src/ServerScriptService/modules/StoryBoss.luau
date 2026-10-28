@@ -605,6 +605,25 @@ function StoryBoss.Register(config: Config)
 
 	local function rise(challengers: { Player })
 		fighters = challengers
+
+		-- Record that these players have attempted this boss fight
+		local spireSys = ReplicatedStorage:FindFirstChild("SpireSystem")
+		local spireUpdate = spireSys and spireSys:FindFirstChild("SpireUpdate")
+		for _, fighter in ipairs(challengers) do
+			if replay and replay.Altar then
+				DataManager.RecordBossAttempt(fighter, replay.Altar)
+			end
+			if config.Event then
+				DataManager.RecordBossAttempt(fighter, config.Event)
+			end
+			if spireUpdate then
+				local key = (replay and replay.Altar) or config.Event
+				if key then
+					spireUpdate:FireClient(fighter, "BossAttempted", key)
+				end
+			end
+		end
+
 		local spawned = BossAI.Spawn(config.Mob, CFrame.new(arena + Vector3.new(0, 3, 0)))
 		if not spawned then
 			warn(`[StoryBoss] Could not spawn {config.Mob} as {config.Name}.`)

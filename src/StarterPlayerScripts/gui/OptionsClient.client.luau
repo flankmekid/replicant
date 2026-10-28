@@ -135,7 +135,11 @@ gui.Parent = playerGui
 local panel = Instance.new("Frame")
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
 panel.Position = UDim2.fromScale(0.5, 0.5)
-panel.Size = UDim2.fromOffset(340, 668)
+panel.Size = UDim2.new(0, 340, 0.85, 0)
+local panelConstraint = Instance.new("UISizeConstraint")
+panelConstraint.MaxSize = Vector2.new(340, 680)
+panelConstraint.MinSize = Vector2.new(300, 360)
+panelConstraint.Parent = panel
 panel.BackgroundColor3 = C.panel
 panel.BackgroundTransparency = 0.08
 panel.BorderSizePixel = 0
@@ -222,12 +226,16 @@ end
 
 -- The HUD switches dim while Minimal UI hides everything anyway.
 local hudLabels: { TextLabel } = {}
+-- Graphics switches dim while Potato Mode forces them all down.
+local graphicsLabels: { TextLabel } = {}
 
-local function toggle(key: string, text: string, isHud: boolean?)
+local function toggle(key: string, text: string, category: (boolean | string)?)
 	local row = rowFrame()
 	local label = rowLabel(row, text)
-	if isHud then
+	if category == true or category == "hud" then
 		table.insert(hudLabels, label)
+	elseif category == "graphics" then
+		table.insert(graphicsLabels, label)
 	end
 
 	local track = Instance.new("TextButton")
@@ -369,6 +377,14 @@ toggle("ShowClock", "Clock and moon", true)
 section("COMBAT")
 toggle("DamageNumbers", "Damage numbers")
 toggle("CameraShake", "Camera shake")
+section("GRAPHICS & PERFORMANCE")
+toggle("PotatoMode", "Potato mode (maximum FPS)")
+toggle("GlobalShadows", "Shadows", "graphics")
+toggle("ParticleEffects", "Visual & particle effects", "graphics")
+toggle("PostProcessing", "Post-processing (bloom/blur)", "graphics")
+toggle("TerrainGrass", "Terrain foliage (3D grass)", "graphics")
+toggle("SmartBonePhysics", "Cloth & hair physics", "graphics")
+toggle("CharacterIK", "Procedural leg IK & tilt", "graphics")
 section("AUDIO")
 slider("MusicVolume", "Music")
 slider("SFXVolume", "Sound effects")
@@ -381,6 +397,15 @@ local function dimHudLabels()
 end
 dimHudLabels()
 Settings.Changed("MinimalUI", dimHudLabels)
+
+local function dimGraphicsLabels()
+	local potato = Settings.Get("PotatoMode")
+	for _, label in ipairs(graphicsLabels) do
+		label.TextTransparency = if potato then 0.55 else 0
+	end
+end
+dimGraphicsLabels()
+Settings.Changed("PotatoMode", dimGraphicsLabels)
 
 ---------------------------------------------------------------------------------------
 -- The topbar button.

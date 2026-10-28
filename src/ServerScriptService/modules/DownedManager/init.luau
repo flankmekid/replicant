@@ -210,7 +210,7 @@ function DownedManager.CheckDownedCondition(char, damage, isInstantKill)
 
 	-- Do not down a character that is already under the map / in the void
 	local root = char:FindFirstChild("HumanoidRootPart")
-	if root and root.Position.Y < -150 then
+	if root and root.Position.Y < -250 then
 		return false
 	end
 
@@ -272,7 +272,7 @@ function DownedManager.KnockDown(char)
 
 			-- A downed player who falls under the map dies immediately so they can respawn
 			local liveRoot = char:FindFirstChild("HumanoidRootPart")
-			if not liveRoot or liveRoot.Position.Y < -150 then
+			if not liveRoot or liveRoot.Position.Y < -250 then
 				DownedData[char] = nil
 				liveHum.Health = 0
 				liveHum:ChangeState(Enum.HumanoidStateType.Dead)
@@ -305,7 +305,7 @@ function DownedManager.Revive(char)
 	end
 
 	local root = char:FindFirstChild("HumanoidRootPart")
-	if not root or root.Position.Y < -150 then
+	if not root or root.Position.Y < -250 then
 		DownedData[char] = nil
 		StateHandler.RemoveStates(char, "Downed")
 		StateHandler.RemoveStates(char, "CantAnything")

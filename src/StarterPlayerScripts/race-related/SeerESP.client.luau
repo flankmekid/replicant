@@ -230,7 +230,17 @@ local function UpdateESP()
 	end
 end
 
-RunService.RenderStepped:Connect(UpdateESP)
+local lastEspUpdate = 0
+local ESP_INTERVAL = 0.1
+
+RunService.Heartbeat:Connect(function()
+	local now = os.clock()
+	if now - lastEspUpdate < ESP_INTERVAL then
+		return
+	end
+	lastEspUpdate = now
+	UpdateESP()
+end)
 
 Players.PlayerRemoving:Connect(function(player)
 	if player.Character then

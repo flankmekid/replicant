@@ -69,42 +69,17 @@ local itemHandlers = {
 		end
 	end,
 
-	-- Dropped by world mobs for a Maw on the Lineage_Maw offering step.
+	-- Dropped by world mobs: used for the Lineage_Maw ritual or sold to the Curio Merchant.
 	PrimalOffering = function(player)
-		local stats = player:FindFirstChild("PlayerStats")
-		local race = stats and stats:FindFirstChild("Race") and stats.Race.Value
-		local step = QuestManager.GetStep(player, "Lineage_Maw")
-
-		-- Only players of the Maw race or actively on the Lineage_Maw quest receive offerings.
-		if race ~= "Maw" and step == nil then
-			return
-		end
-
 		local inv = InventoryManager.GetInventory(player)
 		if inv then
 			inv:AddItem("Primal Offering", 1)
 		end
 
+		local step = QuestManager.GetStep(player, "Lineage_Maw")
 		if step ~= nil and step <= 2 then
 			QuestManager.Signal(player, "EnemyDrop:PrimalOffering")
-			local newStep = QuestManager.GetStep(player, "Lineage_Maw") or (step + 1)
-			WorldEvents.Announce(
-				"Primal Offering Claimed",
-				`({math.min(newStep, 3)}/3) Offerings gathered for the Primal Altar.`,
-				Color3.fromRGB(155, 70, 235),
-				{ player },
-				"Void"
-			)
-			return
 		end
-
-		WorldEvents.Announce(
-			"Primal Offering Claimed",
-			"A sacred offering of ancient marrow was added to your inventory.",
-			Color3.fromRGB(155, 70, 235),
-			{ player },
-			"Void"
-		)
 	end,
 }
 
@@ -119,6 +94,15 @@ ItemRewardManager.GiveReward = function(player, itemName)
 	local handler = itemHandlers[itemName]
 	if handler then
 		handler(player)
+	else
+		local TrinketConfig = require(ReplicatedStorage.modules.TrinketConfig)
+		local trinket = TrinketConfig.GetTrinket(itemName)
+		if trinket then
+			local inv = InventoryManager.GetInventory(player)
+			if inv then
+				inv:AddItem(trinket.Name, 1)
+			end
+		end
 	end
 end
 

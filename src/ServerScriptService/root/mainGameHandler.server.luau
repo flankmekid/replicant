@@ -1254,7 +1254,7 @@ onDeathEvent.OnServerEvent:Connect(function(player, char)
 end)
 
 -- Watchdog: any player below the map / in the void is killed cleanly and forced to respawn
-local voidDeathHeight = -150
+local voidDeathHeight = -250
 RunService.Heartbeat:Connect(function()
 	for _, player in ipairs(Players:GetPlayers()) do
 		local char = player.Character

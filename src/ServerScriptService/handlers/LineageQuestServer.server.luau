@@ -106,7 +106,7 @@ local function setupNpc(
 	key: string,
 	objectText: string,
 	actionText: string,
-	idleId: string,
+	idleId: string?,
 	markerName: string?
 ): BasePart?
 	if not model then
@@ -122,17 +122,39 @@ local function setupNpc(
 	local hum = model:FindFirstChildOfClass("Humanoid")
 	if hum then
 		hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-		local animator = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
-		local anim = Instance.new("Animation")
-		anim.AnimationId = idleId
-		local ok, track = pcall(function()
-			return animator:LoadAnimation(anim)
-		end)
-		anim:Destroy()
-		if ok and track then
-			track.Looped = true
-			track.Priority = Enum.AnimationPriority.Action
-			track:Play()
+		local animator = hum:FindFirstChildOfClass("Animator")
+		if idleId and idleId ~= "" then
+			animator = animator or Instance.new("Animator", hum)
+			local anim = Instance.new("Animation")
+			anim.AnimationId = idleId
+			local ok, track = pcall(function()
+				return animator:LoadAnimation(anim)
+			end)
+			anim:Destroy()
+			if ok and track then
+				track.Looped = true
+				track.Priority = Enum.AnimationPriority.Action
+				track:Play()
+			end
+		else
+			local animateScript = model:FindFirstChild("Animate")
+			if
+				animateScript
+				and (animateScript:IsA("Script") or animateScript:IsA("LocalScript"))
+			then
+				animateScript.Enabled = false
+			end
+			if animator then
+				for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+					track:Stop(0)
+				end
+				animator.AnimationPlayed:Connect(function(track)
+					track:Stop(0)
+				end)
+			end
+			hum.AnimationPlayed:Connect(function(track)
+				track:Stop(0)
+			end)
 		end
 	end
 
@@ -172,22 +194,8 @@ local seerNpc = bossNPCs
 local aelanaRoot =
 	setupNpc(aelanaNpc, "Aelana", "Aelana", "Speak", "rbxassetid://12074709199", "AelanaMarker")
 local arcRoot = setupNpc(arcNpc, "Arc", "Arc", "Speak", "rbxassetid://96039324012000", nil)
-local _mawRoot = setupNpc(
-	mawNpc,
-	"MawGiver",
-	"Hollow Ascetic",
-	"Speak",
-	"rbxassetid://102436755105644",
-	"MawGiverMarker"
-)
-local seerRoot = setupNpc(
-	seerNpc,
-	"SeerMaster",
-	"Master Lindamea",
-	"Speak",
-	"rbxassetid://119845449014322",
-	"SeerNpcMarker"
-)
+local _mawRoot = setupNpc(mawNpc, "MawGiver", "Hollow Ascetic", "Speak", nil, "MawGiverMarker")
+local seerRoot = setupNpc(seerNpc, "SeerMaster", "Master Lindamea", "Speak", nil, "SeerNpcMarker")
 
 -- Hides the static Arc NPC in Workspace while her boss counterpart is active in the same
 -- arena, and restores her once the boss model is gone.
@@ -197,35 +205,77 @@ local arcSavedParts: { [Instance]: { Transparency: number, CanCollide: boolean, 
 local arcSavedDecals: { [Instance]: number } = {}
 local arcSavedEnabled: { [Instance]: boolean } = {}
 
-if arcNpc then
-	for _, desc in ipairs(arcNpc:GetDescendants()) do
+local function recordArcVisuals(npc: Model)
+	if not arcOriginalCFrame then
+		arcOriginalCFrame = npc:GetPivot()
+	end
+	for _, desc in ipairs(npc:GetDescendants()) do
 		if desc:IsA("BasePart") then
-			arcSavedParts[desc] = {
-				Transparency = desc.Transparency,
-				CanCollide = desc.CanCollide,
-				CanQuery = desc.CanQuery,
-			}
+			if not arcSavedParts[desc] then
+				arcSavedParts[desc] = {
+					Transparency = desc.Transparency,
+					CanCollide = desc.CanCollide,
+					CanQuery = desc.CanQuery,
+				}
+			end
 		elseif desc:IsA("Decal") or desc:IsA("Texture") then
-			arcSavedDecals[desc] = desc.Transparency
+			if not arcSavedDecals[desc] then
+				arcSavedDecals[desc] = desc.Transparency
+			end
 		elseif
 			desc:IsA("ParticleEmitter")
 			or desc:IsA("Beam")
 			or desc:IsA("Light")
 			or desc:IsA("BillboardGui")
 		then
-			arcSavedEnabled[desc] = desc.Enabled
+			if arcSavedEnabled[desc] == nil then
+				arcSavedEnabled[desc] = desc.Enabled
+			end
 		end
 	end
 end
 
+if arcNpc then
+	recordArcVisuals(arcNpc)
+end
+
+local function resolveArcNpc(): Model?
+	if arcNpc and arcNpc.Parent then
+		return arcNpc
+	end
+	local folder = Workspace:FindFirstChild("bossNPCs")
+	if not folder then
+		folder = Workspace:WaitForChild("bossNPCs", 3)
+	end
+	local ancestor = folder
+		and (folder:FindFirstChild("ancestor") or folder:WaitForChild("ancestor", 3))
+	local npc = ancestor
+		and (ancestor:FindFirstChild("arcBossFight") or ancestor:WaitForChild("arcBossFight", 3))
+	if npc and npc:IsA("Model") then
+		arcNpc = npc
+		if not arcRoot then
+			arcRoot = setupNpc(arcNpc, "Arc", "Arc", "Speak", "rbxassetid://96039324012000", nil)
+		end
+		recordArcVisuals(npc)
+	end
+	return arcNpc
+end
+
 local function setArcNpcHidden(hidden: boolean)
-	if not arcNpc or not arcOriginalCFrame then
+	local npc = resolveArcNpc()
+	if not npc then
 		return
 	end
-	arcNpc:SetAttribute("HiddenForBoss", if hidden then true else nil)
-	local prompt = arcRoot and arcRoot:FindFirstChild("LineagePrompt")
-	if prompt and prompt:IsA("ProximityPrompt") then
-		prompt.Enabled = not hidden
+	recordArcVisuals(npc)
+	if not arcOriginalCFrame then
+		return
+	end
+
+	npc:SetAttribute("HiddenForBoss", if hidden then true else nil)
+	for _, desc in ipairs(npc:GetDescendants()) do
+		if desc:IsA("ProximityPrompt") then
+			desc.Enabled = not hidden
+		end
 	end
 	for part, saved in pairs(arcSavedParts) do
 		if part.Parent then
@@ -244,10 +294,20 @@ local function setArcNpcHidden(hidden: boolean)
 			(fx :: any).Enabled = if hidden then false else enabled
 		end
 	end
+
+	local arcAltar = Workspace:FindFirstChild("ArcAltar")
+	if arcAltar then
+		for _, desc in ipairs(arcAltar:GetDescendants()) do
+			if desc:IsA("ProximityPrompt") then
+				desc.Enabled = not hidden
+			end
+		end
+	end
+
 	if hidden then
-		arcNpc:PivotTo(arcOriginalCFrame - Vector3.new(0, 250, 0))
+		npc:PivotTo(arcOriginalCFrame - Vector3.new(0, 300, 0))
 	else
-		arcNpc:PivotTo(arcOriginalCFrame)
+		npc:PivotTo(arcOriginalCFrame)
 	end
 end
 
@@ -315,6 +375,13 @@ local arcBossHandle = StoryBoss.Register({
 	FallTitle = "The Record-Keeper Smiles",
 	Music = "rbxassetid://77022084664871",
 	Dress = function(model: Model)
+		for _, desc in ipairs(model:GetDescendants()) do
+			if desc:IsA("ProximityPrompt") then
+				desc.Enabled = false
+				desc:Destroy()
+			end
+		end
+
 		local highlight = Instance.new("Highlight")
 		highlight.Name = "ArcHighlight"
 		highlight.DepthMode = Enum.HighlightDepthMode.Occluded
@@ -332,7 +399,15 @@ local arcBossHandle = StoryBoss.Register({
 			light.Parent = head
 		end
 	end,
-	OnFightStart = function()
+	OnFightStart = function(model: Model?)
+		if model then
+			for _, desc in ipairs(model:GetDescendants()) do
+				if desc:IsA("ProximityPrompt") then
+					desc.Enabled = false
+					desc:Destroy()
+				end
+			end
+		end
 		setArcNpcHidden(true)
 	end,
 	OnFightEnd = function()

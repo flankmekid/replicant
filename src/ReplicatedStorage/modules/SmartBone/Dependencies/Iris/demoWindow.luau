@@ -95,9 +95,9 @@ return function(Iris: Types.Iris)
                         Iris.Text({ "I am in group A" })
                         Iris.Button({ "Im also in A" })
                     Iris.End()
-                    
+
                     Iris.Separator()
-                    
+
                     Iris.Group()
                         Iris.Text({ "I am in group B" })
                         Iris.Button({ "Im also in B" })
@@ -482,7 +482,7 @@ return function(Iris: Types.Iris)
         end
         Iris.End()
         -- stylua: ignore end
-        
+
     end
 
     local function mainMenuBar()
@@ -494,7 +494,7 @@ return function(Iris: Types.Iris)
                 recursiveMenu()
                 Iris.MenuItem({ "Quit", Enum.KeyCode.Q, Enum.ModifierKey.Alt })
             Iris.End()
-            
+
             Iris.Menu({ "Examples" })
                 Iris.MenuToggle({ "Recursive Window" }, { isChecked = showRecursiveWindow })
                 Iris.MenuToggle({ "Windowless" }, { isChecked = showWindowlessDemo })
@@ -514,7 +514,7 @@ return function(Iris: Types.Iris)
         --     {[Iris.Args.Window.NoBackground] = true, [Iris.Args.Window.NoTitleBar] = true, [Iris.Args.Window.NoMove] = true, [Iris.Args.Window.NoResize] = true},
         --     {size = Iris.State(screenSize), position = Iris.State(Vector2.new(0, 0))}
         -- )
-        
+
         mainMenuBar()
 
         --Iris.End()
@@ -603,7 +603,7 @@ return function(Iris: Types.Iris)
                             Iris.UpdateGlobalConfig(UpdatedConfig:get())
                             UpdatedConfig:set({})
                         end
-                        
+
                         local color3s = { "BorderColor", "BorderActiveColor" }
 
                         for _, vColor in color3s do

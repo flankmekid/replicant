@@ -50,6 +50,7 @@ local toastIn = TweenInfo.new(0.35, Enum.EasingStyle.Quart, Enum.EasingDirection
 local toastOut = TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 
 local attunedSpires = {}
+local attemptedShrines = {}
 local selectedSpireId = nil
 local mapOpen = false
 local listButtons = {}
@@ -109,7 +110,7 @@ local localOwned, localAvailable, localMaxSP, localNextCost = 0, 0, 150, 0
 -- The last stats the server sent.
 local localStats = {}
 -- Forward declarations for the rest-menu buttons built above their definitions.
-local openMap, closeMap
+local openMap, closeMap, buildList
 local openStatPanel, buildStatPanel, refreshStatPanel, applySnapshot, doRespec, requestEndRest, beginRestLocal, endRestLocal
 local openSpellbookPanel, buildSpellbookPanel, refreshSpellbookPanel
 local spellPanel
@@ -328,32 +329,194 @@ local function playAttunementEffect(spirePartName)
 	light:Destroy()
 end
 
-local function selectEntry(spireId)
-	selectedSpireId = spireId
+local currentTravelCategory = "Spires"
+local categoryTabBar = nil
+local spiresTabBtn = nil
+local shrinesTabBtn = nil
+local spiresTabStroke = nil
+local shrinesTabStroke = nil
 
-	for id, btn in pairs(listButtons) do
-		btn.BackgroundColor3 = (id == spireId) and colorBtnSelect or colorBtnNormal
-	end
-
-	local spireDef = nil
+local function getDestination(id)
 	for _, s in ipairs(SpireConfig.Spires) do
-		if s.Id == spireId then
-			spireDef = s
-			break
+		if s.Id == id then
+			return s, "Spire"
 		end
 	end
+	if SpireConfig.BossShrines then
+		for _, b in ipairs(SpireConfig.BossShrines) do
+			if
+				b.Id == id
+				or b.AltarName == id
+				or b.Event == id
+				or (b.NpcModel and b.NpcModel == id)
+			then
+				return b, "Shrine"
+			end
+		end
+	end
+	return nil, nil
+end
 
-	if spireDef then
-		SelectedLabel.Text = spireDef.Name
+local function selectEntry(destId)
+	selectedSpireId = destId
+
+	for id, btn in pairs(listButtons) do
+		btn.BackgroundColor3 = (id == destId) and colorBtnSelect or colorBtnNormal
+	end
+
+	local destDef, destKind = getDestination(destId)
+	if destDef then
+		SelectedLabel.Text = destDef.Name
 		SelectedLabel.TextColor3 = colorGold
-		CostLabel.Text = SpireConfig.TeleportCost .. " L"
+		local cost = (destKind == "Shrine") and (SpireConfig.BossShrineCost or 500)
+			or SpireConfig.TeleportCost
+		CostLabel.Text = cost .. " L"
 		CostLabel.Visible = true
 		ErrorLabel.Visible = false
 		TeleportButton.Visible = true
 	end
 end
 
-local function buildList()
+local function updateTabVisuals()
+	if not spiresTabBtn or not shrinesTabBtn then
+		return
+	end
+	local isSpires = (currentTravelCategory == "Spires")
+
+	spiresTabBtn.BackgroundColor3 = isSpires and colorBtnSelect or colorBtnNormal
+	spiresTabBtn.TextColor3 = isSpires and colorGold or colorMuted
+	if spiresTabStroke then
+		spiresTabStroke.Color = isSpires and colorGoldDim or Color3.fromRGB(50, 42, 28)
+	end
+
+	shrinesTabBtn.BackgroundColor3 = (not isSpires) and colorBtnSelect or colorBtnNormal
+	shrinesTabBtn.TextColor3 = (not isSpires) and colorGold or colorMuted
+	if shrinesTabStroke then
+		shrinesTabStroke.Color = (not isSpires) and colorGoldDim or Color3.fromRGB(50, 42, 28)
+	end
+end
+
+local function setupMapTabs()
+	if categoryTabBar then
+		updateTabVisuals()
+		return
+	end
+
+	if SpireList:IsA("ScrollingFrame") then
+		SpireList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		SpireList.ScrollBarThickness = 4
+		SpireList.ScrollBarImageColor3 = colorGoldDim
+	end
+
+	categoryTabBar = Instance.new("Frame")
+	categoryTabBar.Name = "CategoryTabs"
+	local originalListPos = SpireList.Position
+	local originalListSize = SpireList.Size
+
+	categoryTabBar.Size = UDim2.new(1, -24, 0, 32)
+	categoryTabBar.Position = UDim2.new(0, 12, originalListPos.Y.Scale, originalListPos.Y.Offset)
+	categoryTabBar.BackgroundTransparency = 1
+	categoryTabBar.Parent = MapFrame
+
+	SpireList.Position = UDim2.new(
+		originalListPos.X.Scale,
+		originalListPos.X.Offset,
+		originalListPos.Y.Scale,
+		originalListPos.Y.Offset + 38
+	)
+	SpireList.Size = UDim2.new(
+		originalListSize.X.Scale,
+		originalListSize.X.Offset,
+		originalListSize.Y.Scale,
+		originalListSize.Y.Offset - 38
+	)
+
+	local tabLayout = Instance.new("UIListLayout")
+	tabLayout.FillDirection = Enum.FillDirection.Horizontal
+	tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	tabLayout.Padding = UDim.new(0, 8)
+	tabLayout.Parent = categoryTabBar
+
+	local function makeTabButton(text, order)
+		local btn = Instance.new("TextButton")
+		btn.Name = text .. "Tab"
+		btn.Size = UDim2.new(0.5, -4, 1, 0)
+		btn.BackgroundColor3 = colorBtnNormal
+		btn.BorderSizePixel = 0
+		btn.AutoButtonColor = false
+		btn.Text = text
+		btn.TextColor3 = colorMuted
+		btn.TextSize = 13
+		btn.Font = Enum.Font.Merriweather
+		btn.LayoutOrder = order
+		btn.Parent = categoryTabBar
+
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 6)
+		corner.Parent = btn
+
+		local stroke = Instance.new("UIStroke")
+		stroke.Thickness = 1
+		stroke.Color = Color3.fromRGB(50, 42, 28)
+		stroke.Parent = btn
+
+		return btn, stroke
+	end
+
+	local spiresBtn, spiresStroke = makeTabButton("Spires", 1)
+	local shrinesBtn, shrinesStroke = makeTabButton("Boss Shrines", 2)
+	spiresTabBtn = spiresBtn
+	shrinesTabBtn = shrinesBtn
+	spiresTabStroke = spiresStroke
+	shrinesTabStroke = shrinesStroke
+
+	local function switchCategory(cat)
+		if currentTravelCategory == cat then
+			return
+		end
+		currentTravelCategory = cat
+		updateTabVisuals()
+
+		selectedSpireId = nil
+		SelectedLabel.Text = "Select a destination."
+		SelectedLabel.TextColor3 = colorMuted
+		CostLabel.Visible = false
+		ErrorLabel.Visible = false
+		TeleportButton.Visible = false
+
+		buildList()
+	end
+
+	spiresBtn.MouseButton1Click:Connect(function()
+		switchCategory("Spires")
+	end)
+	shrinesBtn.MouseButton1Click:Connect(function()
+		switchCategory("BossShrines")
+	end)
+
+	for _, tBtn in ipairs({
+		{ btn = spiresBtn, cat = "Spires" },
+		{ btn = shrinesBtn, cat = "BossShrines" },
+	}) do
+		tBtn.btn.MouseEnter:Connect(function()
+			if currentTravelCategory ~= tBtn.cat then
+				tBtn.btn.BackgroundColor3 = colorBtnHover
+				tBtn.btn.TextColor3 = colorWhite
+			end
+		end)
+		tBtn.btn.MouseLeave:Connect(function()
+			if currentTravelCategory ~= tBtn.cat then
+				tBtn.btn.BackgroundColor3 = colorBtnNormal
+				tBtn.btn.TextColor3 = colorMuted
+			end
+		end)
+	end
+
+	updateTabVisuals()
+end
+
+buildList = function()
 	for _, child in ipairs(SpireList:GetChildren()) do
 		if child:IsA("TextButton") or child:IsA("Frame") then
 			child:Destroy()
@@ -361,89 +524,181 @@ local function buildList()
 	end
 	listButtons = {}
 
-	for i, spire in ipairs(SpireConfig.Spires) do
-		local isAttuned = attunedSpires[spire.Id] == true
+	if currentTravelCategory == "BossShrines" and SpireConfig.BossShrines then
+		for i, shrine in ipairs(SpireConfig.BossShrines) do
+			local hasAttempted = (attemptedShrines[shrine.Id] == true)
+				or (attemptedShrines[shrine.AltarName] == true)
+				or (shrine.Event and attemptedShrines[shrine.Event] == true)
+				or (shrine.NpcModel and attemptedShrines[shrine.NpcModel] == true)
 
-		local btn = Instance.new("TextButton")
-		btn.Name = spire.Id
-		btn.Size = UDim2.new(1, 0, 0, 52)
-		btn.BackgroundColor3 = (spire.Id == selectedSpireId) and colorBtnSelect or colorBtnNormal
-		btn.BorderSizePixel = 0
-		btn.Text = ""
-		btn.AutoButtonColor = false
-		btn.LayoutOrder = i
-		btn.Active = isAttuned
-		btn.Parent = SpireList
+			local btn = Instance.new("TextButton")
+			btn.Name = shrine.Id
+			btn.Size = UDim2.new(1, 0, 0, 52)
+			btn.BackgroundColor3 = (shrine.Id == selectedSpireId) and colorBtnSelect
+				or colorBtnNormal
+			btn.BorderSizePixel = 0
+			btn.Text = ""
+			btn.AutoButtonColor = false
+			btn.LayoutOrder = i
+			btn.Active = hasAttempted
+			btn.Parent = SpireList
 
-		local btnCorner = Instance.new("UICorner")
-		btnCorner.CornerRadius = UDim.new(0, 6)
-		btnCorner.Parent = btn
+			local btnCorner = Instance.new("UICorner")
+			btnCorner.CornerRadius = UDim.new(0, 6)
+			btnCorner.Parent = btn
 
-		local pip = Instance.new("Frame")
-		pip.Size = UDim2.new(0, 6, 0, 6)
-		pip.Position = UDim2.new(0, 14, 0.5, -3)
-		pip.BackgroundColor3 = isAttuned and colorGold or colorUnattuned
-		pip.BorderSizePixel = 0
-		pip.Parent = btn
-		local pipCorner = Instance.new("UICorner")
-		pipCorner.CornerRadius = UDim.new(1, 0)
-		pipCorner.Parent = pip
+			local pip = Instance.new("Frame")
+			pip.Size = UDim2.new(0, 6, 0, 6)
+			pip.Position = UDim2.new(0, 14, 0.5, -3)
+			pip.BackgroundColor3 = hasAttempted and colorGold or colorUnattuned
+			pip.BorderSizePixel = 0
+			pip.Parent = btn
+			local pipCorner = Instance.new("UICorner")
+			pipCorner.CornerRadius = UDim.new(1, 0)
+			pipCorner.Parent = pip
 
-		local nameLbl = Instance.new("TextLabel")
-		nameLbl.Size = UDim2.new(1, -40, 0, 26)
-		nameLbl.Position = UDim2.new(0, 30, 0, 8)
-		nameLbl.BackgroundTransparency = 1
-		nameLbl.Text = spire.Name
-		nameLbl.TextColor3 = isAttuned and colorWhite or colorUnattuned
-		nameLbl.TextSize = 13
-		nameLbl.Font = Enum.Font.Merriweather
-		nameLbl.TextXAlignment = Enum.TextXAlignment.Left
-		nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
-		nameLbl.Parent = btn
+			local nameLbl = Instance.new("TextLabel")
+			nameLbl.Size = UDim2.new(1, -40, 0, 26)
+			nameLbl.Position = UDim2.new(0, 30, 0, 8)
+			nameLbl.BackgroundTransparency = 1
+			nameLbl.Text = shrine.Name
+			nameLbl.TextColor3 = hasAttempted and colorWhite or colorUnattuned
+			nameLbl.TextSize = 13
+			nameLbl.Font = Enum.Font.Merriweather
+			nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+			nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			nameLbl.Parent = btn
 
-		local zoneLbl = Instance.new("TextLabel")
-		zoneLbl.Size = UDim2.new(1, -40, 0, 16)
-		zoneLbl.Position = UDim2.new(0, 30, 0, 30)
-		zoneLbl.BackgroundTransparency = 1
-		zoneLbl.Text = spire.Zone
-		zoneLbl.TextColor3 = isAttuned and colorMuted or colorUnattuned
-		zoneLbl.TextSize = 11
-		zoneLbl.Font = Enum.Font.Merriweather
-		zoneLbl.TextXAlignment = Enum.TextXAlignment.Left
-		zoneLbl.Parent = btn
+			local zoneLbl = Instance.new("TextLabel")
+			zoneLbl.Size = UDim2.new(1, -40, 0, 16)
+			zoneLbl.Position = UDim2.new(0, 30, 0, 30)
+			zoneLbl.BackgroundTransparency = 1
+			zoneLbl.Text = shrine.Zone
+			zoneLbl.TextColor3 = hasAttempted and colorMuted or colorUnattuned
+			zoneLbl.TextSize = 11
+			zoneLbl.Font = Enum.Font.Merriweather
+			zoneLbl.TextXAlignment = Enum.TextXAlignment.Left
+			zoneLbl.Parent = btn
 
-		-- A lock icon on an unattuned spire.
-		if not isAttuned then
-			local lockLbl = Instance.new("TextLabel")
-			lockLbl.Size = UDim2.new(0, 20, 0, 20)
-			lockLbl.Position = UDim2.new(1, -28, 0.5, -10)
-			lockLbl.BackgroundTransparency = 1
-			lockLbl.Text = "X"
-			lockLbl.TextSize = 14
-			lockLbl.TextColor3 = colorUnattuned
-			lockLbl.Font = Enum.Font.Merriweather
-			lockLbl.Parent = btn
+			-- A lock icon on an unattempted shrine
+			if not hasAttempted then
+				local lockLbl = Instance.new("TextLabel")
+				lockLbl.Size = UDim2.new(0, 20, 0, 20)
+				lockLbl.Position = UDim2.new(1, -28, 0.5, -10)
+				lockLbl.BackgroundTransparency = 1
+				lockLbl.Text = "X"
+				lockLbl.TextSize = 14
+				lockLbl.TextColor3 = colorUnattuned
+				lockLbl.Font = Enum.Font.Merriweather
+				lockLbl.Parent = btn
+			end
+
+			if hasAttempted then
+				btn.MouseButton1Click:Connect(function()
+					selectEntry(shrine.Id)
+				end)
+
+				btn.MouseEnter:Connect(function()
+					if shrine.Id ~= selectedSpireId then
+						btn.BackgroundColor3 = colorBtnHover
+					end
+				end)
+
+				btn.MouseLeave:Connect(function()
+					if shrine.Id ~= selectedSpireId then
+						btn.BackgroundColor3 = colorBtnNormal
+					end
+				end)
+			end
+
+			listButtons[shrine.Id] = btn
 		end
+	else
+		for i, spire in ipairs(SpireConfig.Spires) do
+			local isAttuned = attunedSpires[spire.Id] == true
 
-		if isAttuned then
-			btn.MouseButton1Click:Connect(function()
-				selectEntry(spire.Id)
-			end)
+			local btn = Instance.new("TextButton")
+			btn.Name = spire.Id
+			btn.Size = UDim2.new(1, 0, 0, 52)
+			btn.BackgroundColor3 = (spire.Id == selectedSpireId) and colorBtnSelect
+				or colorBtnNormal
+			btn.BorderSizePixel = 0
+			btn.Text = ""
+			btn.AutoButtonColor = false
+			btn.LayoutOrder = i
+			btn.Active = isAttuned
+			btn.Parent = SpireList
 
-			btn.MouseEnter:Connect(function()
-				if spire.Id ~= selectedSpireId then
-					btn.BackgroundColor3 = colorBtnHover
-				end
-			end)
+			local btnCorner = Instance.new("UICorner")
+			btnCorner.CornerRadius = UDim.new(0, 6)
+			btnCorner.Parent = btn
 
-			btn.MouseLeave:Connect(function()
-				if spire.Id ~= selectedSpireId then
-					btn.BackgroundColor3 = colorBtnNormal
-				end
-			end)
+			local pip = Instance.new("Frame")
+			pip.Size = UDim2.new(0, 6, 0, 6)
+			pip.Position = UDim2.new(0, 14, 0.5, -3)
+			pip.BackgroundColor3 = isAttuned and colorGold or colorUnattuned
+			pip.BorderSizePixel = 0
+			pip.Parent = btn
+			local pipCorner = Instance.new("UICorner")
+			pipCorner.CornerRadius = UDim.new(1, 0)
+			pipCorner.Parent = pip
+
+			local nameLbl = Instance.new("TextLabel")
+			nameLbl.Size = UDim2.new(1, -40, 0, 26)
+			nameLbl.Position = UDim2.new(0, 30, 0, 8)
+			nameLbl.BackgroundTransparency = 1
+			nameLbl.Text = spire.Name
+			nameLbl.TextColor3 = isAttuned and colorWhite or colorUnattuned
+			nameLbl.TextSize = 13
+			nameLbl.Font = Enum.Font.Merriweather
+			nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+			nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			nameLbl.Parent = btn
+
+			local zoneLbl = Instance.new("TextLabel")
+			zoneLbl.Size = UDim2.new(1, -40, 0, 16)
+			zoneLbl.Position = UDim2.new(0, 30, 0, 30)
+			zoneLbl.BackgroundTransparency = 1
+			zoneLbl.Text = spire.Zone
+			zoneLbl.TextColor3 = isAttuned and colorMuted or colorUnattuned
+			zoneLbl.TextSize = 11
+			zoneLbl.Font = Enum.Font.Merriweather
+			zoneLbl.TextXAlignment = Enum.TextXAlignment.Left
+			zoneLbl.Parent = btn
+
+			-- A lock icon on an unattuned spire.
+			if not isAttuned then
+				local lockLbl = Instance.new("TextLabel")
+				lockLbl.Size = UDim2.new(0, 20, 0, 20)
+				lockLbl.Position = UDim2.new(1, -28, 0.5, -10)
+				lockLbl.BackgroundTransparency = 1
+				lockLbl.Text = "X"
+				lockLbl.TextSize = 14
+				lockLbl.TextColor3 = colorUnattuned
+				lockLbl.Font = Enum.Font.Merriweather
+				lockLbl.Parent = btn
+			end
+
+			if isAttuned then
+				btn.MouseButton1Click:Connect(function()
+					selectEntry(spire.Id)
+				end)
+
+				btn.MouseEnter:Connect(function()
+					if spire.Id ~= selectedSpireId then
+						btn.BackgroundColor3 = colorBtnHover
+					end
+				end)
+
+				btn.MouseLeave:Connect(function()
+					if spire.Id ~= selectedSpireId then
+						btn.BackgroundColor3 = colorBtnNormal
+					end
+				end)
+			end
+
+			listButtons[spire.Id] = btn
 		end
-
-		listButtons[spire.Id] = btn
 	end
 end
 
@@ -1746,6 +2001,8 @@ openMap = function()
 	CostLabel.Visible = false
 	ErrorLabel.Visible = false
 
+	setupMapTabs()
+	SpireRemote:FireServer("QueryTravelState")
 	buildList()
 
 	MapFrame.GroupTransparency = 1
@@ -1865,10 +2122,45 @@ end
 SpireUpdate.OnClientEvent:Connect(function(action, payload)
 	if action == "Restore" then
 		attunedSpires = {}
-		for _, id in ipairs(payload) do
-			attunedSpires[id] = true
+		attemptedShrines = {}
+		if type(payload) == "table" and payload.attuned then
+			for _, id in ipairs(payload.attuned) do
+				attunedSpires[id] = true
+			end
+			if payload.attemptedShrines then
+				for _, id in ipairs(payload.attemptedShrines) do
+					attemptedShrines[id] = true
+				end
+			end
+		elseif type(payload) == "table" then
+			for _, id in ipairs(payload) do
+				attunedSpires[id] = true
+			end
 		end
 		refreshPromptLabels()
+		if mapOpen then
+			buildList()
+		end
+	elseif action == "BossAttempted" then
+		local shrineId = payload
+		attemptedShrines[shrineId] = true
+		for _, b in ipairs(SpireConfig.BossShrines or {}) do
+			if
+				b.Id == shrineId
+				or b.AltarName == shrineId
+				or b.Event == shrineId
+				or (b.NpcModel and b.NpcModel == shrineId)
+			then
+				attemptedShrines[b.Id] = true
+				attemptedShrines[b.AltarName] = true
+				if b.Event then
+					attemptedShrines[b.Event] = true
+				end
+				if b.NpcModel then
+					attemptedShrines[b.NpcModel] = true
+				end
+			end
+		end
 		if mapOpen then
 			buildList()
 		end

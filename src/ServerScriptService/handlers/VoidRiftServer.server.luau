@@ -162,12 +162,245 @@ local function buildRiftFx(ground: Vector3): Folder
 	return folder
 end
 
+-- Computes clearance radius around the rift shrine so spawns never target the shrine's base or plinth.
+local function getShrineClearanceRadius(rift: Rift): number
+	local baseRadius = 16
+	if rift.fx and rift.fx.Parent then
+		local ok, _, size = pcall(function()
+			return rift.fx:GetBoundingBox()
+		end)
+		if ok and size then
+			local halfExtent = math.max(size.X, size.Z) / 2
+			return math.clamp(halfExtent + 3, 15, 24)
+		end
+	end
+	return baseRadius
+end
+
+-- Checks if a ground position is obstructed by parts, inside an object, has insufficient
+-- headroom (e.g. under shrine slabs or overhangs), or sits on top of the shrine.
+local function isPositionObstructed(groundPos: Vector3, rift: Rift?): (boolean, BasePart?)
+	local overlapParams = OverlapParams.new()
+	overlapParams.FilterType = Enum.RaycastFilterType.Exclude
+	local excluded: { Instance } = { sitesFolder, aliveFolder }
+	local locations = Workspace:FindFirstChild("Locations")
+	if locations then
+		table.insert(excluded, locations)
+	end
+	overlapParams.FilterDescendantsInstances = excluded
+
+	-- Overlap check: does a mob-sized bounding box intersect any collidable part?
+	local testCFrame = CFrame.new(groundPos + Vector3.new(0, 2.5, 0))
+	local testSize = Vector3.new(3.2, 4.4, 3.2)
+	local parts = Workspace:GetPartBoundsInBox(testCFrame, testSize, overlapParams)
+	for _, part in ipairs(parts) do
+		if part:IsA("BasePart") and part.CanCollide then
+			return true, part
+		end
+	end
+
+	-- Headroom check: is there a ceiling or part directly overhead (e.g. shrine bottom / plinth)?
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	rayParams.FilterDescendantsInstances = excluded
+	rayParams.RespectCanCollide = true
+
+	local ceilHit =
+		Workspace:Raycast(groundPos + Vector3.new(0, 0.5, 0), Vector3.new(0, 6.5, 0), rayParams)
+	if
+		ceilHit
+		and ceilHit.Instance
+		and ceilHit.Instance:IsA("BasePart")
+		and ceilHit.Instance.CanCollide
+	then
+		return true, ceilHit.Instance
+	end
+
+	-- Shrine check: make sure we are not standing directly on the shrine itself
+	if rift and rift.fx and rift.fx.Parent then
+		local floorHit =
+			Workspace:Raycast(groundPos + Vector3.new(0, 2, 0), Vector3.new(0, -4, 0), rayParams)
+		if floorHit and floorHit.Instance and floorHit.Instance:IsDescendantOf(rift.fx) then
+			return true, floorHit.Instance
+		end
+	end
+
+	-- Solid footing check
+	local groundHit =
+		Workspace:Raycast(groundPos + Vector3.new(0, 2, 0), Vector3.new(0, -6, 0), rayParams)
+	if
+		not groundHit
+		or not groundHit.Instance
+		or not groundHit.Instance.CanCollide
+		or groundHit.Material == Enum.Material.Water
+	then
+		return true, nil
+	end
+
+	return false, nil
+end
+
+-- Checks if a spawned mob is currently inside a collidable part or trapped under geometry.
+local function isMobInsidePart(mob: any): (boolean, BasePart?)
+	local model = mob and mob.Model
+	if not model or not model.Parent then
+		return false, nil
+	end
+	local root = model.PrimaryPart
+		or model:FindFirstChild("HumanoidRootPart")
+		or model:FindFirstChild("Torso")
+	if not root or not root:IsA("BasePart") then
+		return false, nil
+	end
+
+	local overlapParams = OverlapParams.new()
+	overlapParams.FilterType = Enum.RaycastFilterType.Exclude
+	local excluded: { Instance } = { model, sitesFolder, aliveFolder }
+	local locations = Workspace:FindFirstChild("Locations")
+	if locations then
+		table.insert(excluded, locations)
+	end
+	overlapParams.FilterDescendantsInstances = excluded
+
+	-- Check 1: Root part penetration with any collidable world geometry
+	local rootParts = Workspace:GetPartsInPart(root, overlapParams)
+	for _, part in ipairs(rootParts) do
+		if part:IsA("BasePart") and part.CanCollide and not part:IsDescendantOf(model) then
+			return true, part
+		end
+	end
+
+	-- Check 2: Mob model bounding box penetration (shrunk slightly to ignore floor contact)
+	local cf, size = model:GetBoundingBox()
+	local checkSize =
+		Vector3.new(math.max(1, size.X - 0.4), math.max(1, size.Y - 0.6), math.max(1, size.Z - 0.4))
+	local boxParts = Workspace:GetPartBoundsInBox(cf, checkSize, overlapParams)
+	for _, part in ipairs(boxParts) do
+		if part:IsA("BasePart") and part.CanCollide and not part:IsDescendantOf(model) then
+			return true, part
+		end
+	end
+
+	-- Check 3: Headroom directly above root part
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	rayParams.FilterDescendantsInstances = excluded
+	rayParams.RespectCanCollide = true
+
+	local headHit = Workspace:Raycast(root.Position, Vector3.new(0, 4.5, 0), rayParams)
+	if
+		headHit
+		and headHit.Instance
+		and headHit.Instance:IsA("BasePart")
+		and headHit.Instance.CanCollide
+		and not headHit.Instance:IsDescendantOf(model)
+	then
+		return true, headHit.Instance
+	end
+
+	return false, nil
+end
+
+-- Searches for an unobstructed spawn CFrame around the rift arena clear of parts and shrine.
+local function findUnobstructedSpawn(rift: Rift, preferredAngle: number?): CFrame
+	local minRadius = getShrineClearanceRadius(rift)
+	local maxRadius = math.max(minRadius + 12, Config.SpawnRadius)
+	local baseAngle = preferredAngle or (math.random() * math.pi * 2)
+
+	-- Try up to 32 candidate directions in an annular ring outside the shrine
+	for attempt = 1, 32 do
+		local angle = baseAngle + (attempt - 1) * (math.pi * 2 / 16) + (math.random() - 0.5) * 0.2
+		local dist = minRadius + math.random() * (maxRadius - minRadius)
+		local offset = Vector3.new(math.cos(angle) * dist, 0, math.sin(angle) * dist)
+		local candidateGround = groundAt(rift.ground + offset)
+
+		local obstructed = isPositionObstructed(candidateGround, rift)
+		if not obstructed then
+			local lookDir = rift.ground - candidateGround
+			local flatLook = Vector3.new(lookDir.X, 0, lookDir.Z)
+			local spawnPos = candidateGround + Vector3.new(0, 3, 0)
+			if flatLook.Magnitude > 0.1 then
+				return CFrame.lookAt(spawnPos, spawnPos + flatLook.Unit)
+			else
+				return CFrame.new(spawnPos)
+			end
+		end
+	end
+
+	-- If dense geometry surrounds the shrine, expand the search radius
+	for _ = 1, 16 do
+		local angle = math.random() * math.pi * 2
+		local dist = maxRadius + math.random() * 15
+		local offset = Vector3.new(math.cos(angle) * dist, 0, math.sin(angle) * dist)
+		local candidateGround = groundAt(rift.ground + offset)
+		local obstructed = isPositionObstructed(candidateGround, rift)
+		if not obstructed then
+			local lookDir = rift.ground - candidateGround
+			local flatLook = Vector3.new(lookDir.X, 0, lookDir.Z)
+			local spawnPos = candidateGround + Vector3.new(0, 3, 0)
+			if flatLook.Magnitude > 0.1 then
+				return CFrame.lookAt(spawnPos, spawnPos + flatLook.Unit)
+			else
+				return CFrame.new(spawnPos)
+			end
+		end
+	end
+
+	-- Safe fallback outside the clearance radius
+	local fallbackGround = groundAt(rift.ground + Vector3.new(minRadius + 4, 0, 0))
+	return CFrame.new(fallbackGround + Vector3.new(0, 3, 0))
+end
+
+-- Moves an obstructed mob to a new unobstructed spawn position.
+local function relocateMob(mob: any, targetCFrame: CFrame)
+	if not mob or not mob.Model or not mob.Model.Parent then
+		return
+	end
+	local model = mob.Model
+	model:PivotTo(targetCFrame)
+	mob.SpawnCFrame = targetCFrame
+
+	local primary = model.PrimaryPart
+	if primary then
+		local gyro = primary:FindFirstChild("MobGyro")
+		if gyro and gyro:IsA("BodyGyro") then
+			gyro.CFrame = targetCFrame
+		end
+	end
+
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+	end
+end
+
+-- Periodic check during rift combat phases to ensure no mobs are trapped inside parts or under the arena.
+local function checkAndRelocateObstructedMobs(rift: Rift)
+	for _, entry in ipairs(rift.mobs) do
+		local mob = entry.mob
+		if mob and not mob.Dead and mob.Model and mob.Model.Parent then
+			local root = mob.Model.PrimaryPart or mob.Model:FindFirstChild("HumanoidRootPart")
+			local isFallen = root and (root.Position.Y < rift.ground.Y - 35)
+			local insidePart, partHit = isMobInsidePart(mob)
+			if isFallen or insidePart then
+				if insidePart then
+					warn(
+						`[VoidRiftServer] Mob {mob.Name or "Mob"} obstructed inside {partHit and partHit.Name or "part"}, relocating...`
+					)
+				elseif isFallen then
+					warn(
+						`[VoidRiftServer] Mob {mob.Name or "Mob"} fell below rift arena, relocating...`
+					)
+				end
+				local safeCFrame = findUnobstructedSpawn(rift)
+				relocateMob(mob, safeCFrame)
+			end
+		end
+	end
+end
+
 local function spawnVoidtouched(rift: Rift, mobName: string, isBoss: boolean)
-	local angle = math.random() * math.pi * 2
-	local distance = math.random() * Config.SpawnRadius
-	local offset = Vector3.new(math.cos(angle) * distance, 0, math.sin(angle) * distance)
-	local spawnCFrame =
-		CFrame.new(groundAt(rift.ground + offset, { rift.fx }) + Vector3.new(0, 3, 0))
+	local spawnCFrame = findUnobstructedSpawn(rift)
 
 	local mob = if isBoss
 		then BossAI.Spawn(mobName, spawnCFrame)
@@ -175,6 +408,16 @@ local function spawnVoidtouched(rift: Rift, mobName: string, isBoss: boolean)
 	if not mob then
 		warn(`[VoidRiftServer] Could not spawn {mobName} for the rift.`)
 		return nil
+	end
+
+	-- Verify the spawned enemy is not inside a part; if obstructed, relocate it
+	local insidePart, partHit = isMobInsidePart(mob)
+	if insidePart then
+		warn(
+			`[VoidRiftServer] {mobName} spawned inside {partHit and partHit.Name or "part"}. Relocating to unobstructed position...`
+		)
+		local safeCFrame = findUnobstructedSpawn(rift)
+		relocateMob(mob, safeCFrame)
 	end
 	-- A rift mob never comes back, and drops no Liturgy: a cleared wave would leave a
 	-- heap of pickups. The shards are the reward.
@@ -525,6 +768,7 @@ local function waitFor(rift: Rift, timeout: number, done: () -> boolean): boolea
 		if os.clock() - started > timeout or isAbandoned(rift) then
 			return false
 		end
+		checkAndRelocateObstructedMobs(rift)
 		task.wait(tickRate)
 	end
 	return true

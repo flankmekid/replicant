@@ -31,6 +31,15 @@ SettingsConfig.Definitions = {
 	DamageNumbers = { Kind = "boolean", Default = true },
 	CameraShake = { Kind = "boolean", Default = true },
 
+	-- Graphics & Performance (for low-end hardware & potato PCs).
+	PotatoMode = { Kind = "boolean", Default = false },
+	GlobalShadows = { Kind = "boolean", Default = true },
+	ParticleEffects = { Kind = "boolean", Default = true },
+	PostProcessing = { Kind = "boolean", Default = true },
+	TerrainGrass = { Kind = "boolean", Default = true },
+	SmartBonePhysics = { Kind = "boolean", Default = true },
+	CharacterIK = { Kind = "boolean", Default = true },
+
 	-- Audio, as a share of full volume.
 	MusicVolume = { Kind = "number", Default = 1, Min = 0, Max = 1 },
 	SFXVolume = { Kind = "number", Default = 1, Min = 0, Max = 1 },

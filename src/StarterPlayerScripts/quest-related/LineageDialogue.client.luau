@@ -639,6 +639,9 @@ ProximityPromptService.PromptTriggered:Connect(function(prompt, player)
 	if player ~= LocalPlayer then
 		return
 	end
+	if LocalPlayer:GetAttribute("InBossFight") then
+		return
+	end
 	local npcKey = prompt:GetAttribute("LineageNpc")
 	if npcKey == "Aelana" then
 		openAelanaDialogue()

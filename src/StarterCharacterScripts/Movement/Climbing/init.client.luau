@@ -415,7 +415,7 @@ if UserInputService.TouchEnabled then
 end
 
 -- Touching the ground disarms.
-RunService.Heartbeat:Connect(function()
+humanoid:GetPropertyChangedSignal("FloorMaterial"):Connect(function()
 	if humanoid.FloorMaterial ~= Enum.Material.Air then
 		armed = false
 	end

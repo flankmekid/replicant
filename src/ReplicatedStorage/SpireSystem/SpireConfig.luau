@@ -42,5 +42,84 @@ SpireConfig.Spires = {
 }
 
 SpireConfig.TeleportCost = 250
+SpireConfig.BossShrineCost = 500
+
+SpireConfig.BossShrines = {
+	{
+		Id = "Shrine_Castellan",
+		Name = "Shrine of Castellan Hadrien",
+		BossName = "Castellan Hadrien",
+		Zone = "Fort Dusk",
+		AltarName = "CastellanAltar",
+		Event = "FallenCastellan",
+		QuestId = "FortDusk2",
+		DefaultPosition = Vector3.new(-1670, 101, -77),
+	},
+	{
+		Id = "Shrine_HollowCrown",
+		Name = "Shrine of Hierophant Caelis",
+		BossName = "Hierophant Caelis",
+		Zone = "Spire of the Azim",
+		AltarName = "HollowCrownAltar",
+		Event = "HollowCrown",
+		QuestId = "VoidStory4",
+		DefaultPosition = Vector3.new(1258, 143, -6464),
+	},
+	{
+		Id = "Shrine_Mara",
+		Name = "Shrine of the Oni",
+		BossName = "The Oni",
+		Zone = "Mara's Isle",
+		AltarName = "MaraAltar",
+		Event = "MaraTrial",
+		QuestId = "MaraTrial",
+		DefaultPosition = Vector3.new(2210, -78, 2156),
+	},
+	{
+		Id = "Shrine_Aelana",
+		Name = "Shrine of Aelana",
+		BossName = "Aelana",
+		Zone = "Skybreaker Peak",
+		AltarName = "AelanaAltar",
+		Event = "AelanaBoss",
+		QuestId = "Lineage_Aegir",
+		DefaultPosition = Vector3.new(-1474.9, 468.7, 1095.3),
+	},
+	{
+		Id = "Shrine_PrimalMaw",
+		Name = "Shrine of the Primal Maw",
+		BossName = "THE PRIMAL MAW",
+		Zone = "Ruined Plateau",
+		AltarName = "PrimalMawAltar",
+		Event = "PrimalMaw",
+		QuestId = "Lineage_Maw",
+		DefaultPosition = Vector3.new(469.7, 181.047, 1399.6),
+	},
+	{
+		Id = "Shrine_Arcueid",
+		Name = "Arcueid, True Ancestor",
+		BossName = "Arcueid",
+		Zone = "Ancestral Sanctum",
+		AltarName = "ArcAltar",
+		NpcModel = "arcBossFight",
+		NpcPath = { "bossNPCs", "ancestor", "arcBossFight" },
+		Event = "ArcBoss",
+		QuestId = "Lineage_Ancestor",
+		DefaultPosition = Vector3.new(202.8, 499.5, -4183.2),
+	},
+	{
+		Id = "Shrine_Seer",
+		Name = "Master Lindamea",
+		BossName = "Master Lindamea",
+		Zone = "Fort Dusk Cliff",
+		AltarName = "SeerAltar",
+		NpcModel = "seerBoss",
+		NpcPath = { "bossNPCs", "seer", "seerBoss" },
+		Event = "SeerBoss",
+		QuestId = "Lineage_Seer",
+		DefaultPosition = Vector3.new(-1671.8, 322.6, -1021.3),
+		TeleportBehind = true,
+	},
+}
 
 return SpireConfig

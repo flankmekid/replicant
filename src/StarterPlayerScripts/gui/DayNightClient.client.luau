@@ -6,7 +6,10 @@
 -- atmosphere, never through less light. Tune the look in KEYFRAMES.
 
 local Lighting = game:GetService("Lighting")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+
+local Settings = require(ReplicatedStorage.modules:WaitForChild("Settings"))
 
 local atmos = Lighting:FindFirstChildOfClass("Atmosphere")
 local cc = Lighting:FindFirstChildOfClass("ColorCorrectionEffect")
@@ -102,14 +105,19 @@ local function bracket(hour: number)
 	return KEYFRAMES[1], KEYFRAMES[1], 0
 end
 
-RunService.RenderStepped:Connect(function()
+local lastHour = -1
+local lastUpdate = 0
+
+local function updateDayNight()
 	local hour = Lighting.ClockTime
 	local a, b, t = bracket(hour)
 
 	Lighting.OutdoorAmbient = a.outdoorAmbient:Lerp(b.outdoorAmbient, t)
 	Lighting.Ambient = a.ambient:Lerp(b.ambient, t)
 
-	if cc then
+	local allowPost = Settings.Get("PostProcessing") and not Settings.Get("PotatoMode")
+
+	if cc and allowPost then
 		cc.TintColor = a.ccTint:Lerp(b.ccTint, t)
 		local brightness = lerp(a.ccBrightness, b.ccBrightness, t)
 		-- The full-moon boost grows toward midnight.
@@ -123,11 +131,24 @@ RunService.RenderStepped:Connect(function()
 		cc.Contrast = lerp(a.ccContrast, b.ccContrast, t)
 	end
 
-	if atmos then
+	if atmos and allowPost then
 		atmos.Color = a.atmosColor:Lerp(b.atmosColor, t)
 		atmos.Density = lerp(a.atmosDensity, b.atmosDensity, t)
 		atmos.Haze = lerp(a.atmosHaze, b.atmosHaze, t)
 	end
 
 	Lighting.FogColor = a.fogColor:Lerp(b.fogColor, t)
+end
+
+RunService.Heartbeat:Connect(function()
+	local now = os.clock()
+	local hour = Lighting.ClockTime
+	if math.abs(hour - lastHour) < 0.005 and (now - lastUpdate < 0.25) then
+		return
+	end
+	lastHour = hour
+	lastUpdate = now
+	updateDayNight()
 end)
+
+updateDayNight()

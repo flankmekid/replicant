@@ -27,7 +27,7 @@ local rayLength = 4500
 
 -- The upper Y of each band, from band 1 up. Ground at or above the last value is
 -- band 8. Ground below voidY counts as a bottomless drop.
-local voidY = -150
+local voidY = -250
 local bandTops = { -50, 50, 150, 250, 350, 500, 700 }
 
 local function bandFor(y: number): string

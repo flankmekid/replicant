@@ -86,11 +86,18 @@ function InventoryManager:AddItem(toolName, amount)
 	local toolPrefab = ServerStorage.Weapons:FindFirstChild(toolName)
 		or (equipmentFolder and equipmentFolder:FindFirstChild(toolName))
 
-	if not toolPrefab and (toolName == "PrimalOffering" or toolName == "Primal Offering") then
-		local PrimalOfferingAsset =
-			require(game:GetService("ServerScriptService").modules.PrimalOfferingAsset)
-		toolPrefab = PrimalOfferingAsset.GetOrCreate()
-		toolName = "Primal Offering"
+	if not toolPrefab then
+		local TrinketConfig = require(ReplicatedStorage.modules.TrinketConfig)
+		local trinketDef = TrinketConfig.GetTrinket(toolName)
+		if trinketDef then
+			local TrinketAsset =
+				require(game:GetService("ServerScriptService").modules.TrinketAsset)
+			toolPrefab = TrinketAsset.CreateTrinketTool(trinketDef)
+			toolName = trinketDef.Name
+			if equipmentFolder and not equipmentFolder:FindFirstChild(toolName) then
+				toolPrefab.Parent = equipmentFolder
+			end
+		end
 	end
 
 	if not toolPrefab then
@@ -901,10 +908,14 @@ local function GetItemCategory(itemName)
 	local prefab = (equipmentFolder and equipmentFolder:FindFirstChild(itemName))
 		or ServerStorage.Weapons:FindFirstChild(itemName)
 
-	if not prefab and (itemName == "PrimalOffering" or itemName == "Primal Offering") then
-		local PrimalOfferingAsset =
-			require(game:GetService("ServerScriptService").modules.PrimalOfferingAsset)
-		prefab = PrimalOfferingAsset.GetOrCreate()
+	if not prefab then
+		local TrinketConfig = require(ReplicatedStorage.modules.TrinketConfig)
+		local trinketDef = TrinketConfig.GetTrinket(itemName)
+		if trinketDef then
+			local TrinketAsset =
+				require(game:GetService("ServerScriptService").modules.TrinketAsset)
+			prefab = TrinketAsset.CreateTrinketTool(trinketDef)
+		end
 	end
 
 	if prefab then

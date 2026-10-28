@@ -276,6 +276,16 @@ ProximityPromptService.PromptShown:Connect(function(prompt, inputType)
 	if prompt.Style ~= Enum.ProximityPromptStyle.Custom then
 		return
 	end
+	if
+		player:GetAttribute("InBossFight")
+		and (
+			prompt:GetAttribute("LineageNpc") == "Arc"
+			or prompt.ObjectText == "Arc"
+			or prompt.ObjectText == "Arcueid"
+		)
+	then
+		return
+	end
 	local cleanup = showPrompt(prompt, inputType)
 	prompt.PromptHidden:Once(cleanup)
 end)

@@ -892,7 +892,7 @@ QuestConfig.Quests = {
 		TargetPartName = "ArcAltarMarker",
 		Repeatable = false,
 		Steps = {
-			[0] = "Prove your strength against Arcueid in the high flower arena.",
+			[0] = "Prove your strength against Arcueid in her arena.",
 		},
 		StepEvents = {
 			[0] = "ArcBoss",

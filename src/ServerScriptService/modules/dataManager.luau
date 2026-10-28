@@ -123,6 +123,7 @@ local ProfileTemplate = {
 	},
 
 	Attuned = {},
+	BossesAttempted = {},
 
 	UnlockedTitles = {},
 	-- The lore entries the player has read, for the Journal's Lore tab.
@@ -458,6 +459,9 @@ function module.PlayerAdded(player)
 
 		if not profile.Data.Attuned then
 			profile.Data.Attuned = {}
+		end
+		if not profile.Data.BossesAttempted then
+			profile.Data.BossesAttempted = {}
 		end
 
 		if profile.Data.PlayerKills == nil then
@@ -2139,6 +2143,51 @@ function module.AddAttuned(player, spireId)
 		return false
 	end
 	table.insert(p.Data.Attuned, spireId)
+	return true
+end
+
+-- dataManager.GetBossesAttempted() - get the boss keys a player has attempted
+-- @player: the player
+--
+-- Return: an array of boss attempt keys.
+function module.GetBossesAttempted(player)
+	local p = Profiles[player]
+	if not p then
+		return {}
+	end
+	if not p.Data.BossesAttempted then
+		p.Data.BossesAttempted = {}
+	end
+	return p.Data.BossesAttempted
+end
+
+-- dataManager.HasAttemptedBoss() - check whether a player has attempted a boss
+-- @player: the player
+-- @bossKey: the boss / altar identifier
+--
+-- Return: true if attempted.
+function module.HasAttemptedBoss(player, bossKey)
+	local attempted = module.GetBossesAttempted(player)
+	return table.find(attempted, bossKey) ~= nil
+end
+
+-- dataManager.RecordBossAttempt() - record that a player has attempted a boss fight
+-- @player: the player
+-- @bossKey: the boss / altar identifier
+--
+-- Return: true if newly recorded, false if already recorded.
+function module.RecordBossAttempt(player, bossKey)
+	local p = Profiles[player]
+	if not p then
+		return false
+	end
+	if not p.Data.BossesAttempted then
+		p.Data.BossesAttempted = {}
+	end
+	if table.find(p.Data.BossesAttempted, bossKey) then
+		return false
+	end
+	table.insert(p.Data.BossesAttempted, bossKey)
 	return true
 end
 

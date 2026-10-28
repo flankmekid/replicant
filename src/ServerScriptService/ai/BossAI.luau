@@ -29,6 +29,8 @@ local FallTracker = require(ServerScriptService.modules.FallTracker)
 local ChronoService = require(ServerScriptService.modules.ChronoService)
 local CombatCore = require(ServerScriptService.root.serverFramework.Combat._Shared.CombatCore)
 local animationHandler = require(ReplicatedStorage.modules.animationHandler)
+local InventoryManager = require(ServerScriptService.modules.inventoryManager)
+local TrinketConfig = require(ReplicatedStorage.modules.TrinketConfig)
 
 local BossAI = {}
 
@@ -2503,25 +2505,27 @@ local function bossBloodOrbs(boss, target, cfg)
 
 	local baseAim = (target.PrimaryPart.Position - root.Position) * Vector3.new(1, 0, 1)
 	local forward = if baseAim.Magnitude > 0.1 then baseAim.Unit else root.CFrame.LookVector
+	local speed = cfg.BloodOrbSpeed or 38
+	local hitboxRadius = cfg.BloodOrbHitbox or 3.0
 	for _, angleDeg in ipairs({ -14, 0, 14 }) do
 		local dir = CFrame.Angles(0, math.rad(angleDeg), 0):VectorToWorldSpace(forward)
 		local orb = Instance.new("Part")
 		orb.Shape = Enum.PartType.Ball
 		orb.Material = Enum.Material.Neon
 		orb.Color = Color3.fromRGB(215, 18, 40)
-		orb.Size = Vector3.new(2.4, 2.4, 2.4)
+		orb.Size = Vector3.new(2.0, 2.0, 2.0)
 		orb.CanCollide = false
 		orb.CanQuery = false
 		orb.CFrame = CFrame.new(root.Position + dir * 3)
 		orb.Parent = workspace
 		local bv = Instance.new("BodyVelocity")
 		bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-		bv.Velocity = dir * 78
+		bv.Velocity = dir * speed
 		bv.Parent = orb
-		game.Debris:AddItem(orb, 2.2)
+		game.Debris:AddItem(orb, 2.8)
 
 		local hitbox, ok = HitbloxClass.new({
-			SizeOrPart = 5,
+			SizeOrPart = hitboxRadius,
 			SpatialOption = "InRadius",
 			DebounceTime = 1,
 			Blacklist = { boss.Model },
@@ -2542,7 +2546,7 @@ local function bossBloodOrbs(boss, target, cfg)
 				end
 			end)
 			hitbox:Start()
-			task.delay(2.2, function()
+			task.delay(2.8, function()
 				if not spent then
 					hitbox:Destroy()
 				end
@@ -3356,6 +3360,34 @@ local function onBossDeath(boss, cfg)
 					end
 				end
 			end
+
+			-- Boss trinket drop roll (high chance of rare relics and curios)
+			local bossTrinketChance = 0.85
+			if math.random() <= bossTrinketChance then
+				local trinket = TrinketConfig.RollMobTrinket("Boss")
+				if trinket then
+					local inv = InventoryManager.GetInventory(topPlayer)
+					if inv then
+						inv:AddItem(trinket.Name, 1)
+					end
+				end
+			end
+			local bossDeathAt = boss.Model.PrimaryPart and boss.Model.PrimaryPart.Position
+			if bossDeathAt then
+				for _, ally in
+					ipairs(PartyService.MembersNear(topPlayer, bossDeathAt, partyCreditRadius))
+				do
+					if math.random() <= bossTrinketChance then
+						local trinket = TrinketConfig.RollMobTrinket("Boss")
+						if trinket then
+							local inv = InventoryManager.GetInventory(ally)
+							if inv then
+								inv:AddItem(trinket.Name, 1)
+							end
+						end
+					end
+				end
+			end
 			IchorDrops.Grant(
 				topPlayer,
 				cfg,
@@ -3712,6 +3744,12 @@ function BossAI.Spawn(bossName, spawnCFrame)
 	end
 
 	local model = template:Clone()
+	for _, desc in ipairs(model:GetDescendants()) do
+		if desc:IsA("ProximityPrompt") then
+			desc.Enabled = false
+			desc:Destroy()
+		end
+	end
 	local head = model:FindFirstChild("Head")
 	local torso = model:FindFirstChild("Torso") or model:FindFirstChild("HumanoidRootPart")
 	for _, desc in ipairs(model:GetDescendants()) do

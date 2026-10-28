@@ -12,10 +12,19 @@
 -- sees.
 
 local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+local Settings = require(ReplicatedStorage.modules:WaitForChild("Settings"))
 
 local floats: { [BasePart]: true } = {}
 local orbits: { [BasePart]: true } = {}
+
+local camera = Workspace.CurrentCamera
+Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+	camera = Workspace.CurrentCamera
+end)
 
 local function track(set: { [BasePart]: true }, tag: string)
 	local function add(instance: Instance)
@@ -35,14 +44,37 @@ end
 track(floats, "VoidFloat")
 track(orbits, "VoidOrbit")
 
+local lastAnimTime = 0
+
 RunService.RenderStepped:Connect(function()
-	local t = os.clock()
+	local potato = Settings.Get("PotatoMode") == true
+	local animInterval = if potato then (1 / 20) else (1 / 60)
+	local now = os.clock()
+	if now - lastAnimTime < animInterval then
+		return
+	end
+	lastAnimTime = now
+
+	local t = now
+	local maxDistSq = if potato then (100 * 100) else (250 * 250)
+	local camPos = if camera then camera.CFrame.Position else nil
 
 	for part in pairs(floats) do
 		local base = part:GetAttribute("BaseCFrame")
 		if typeof(base) ~= "CFrame" or not part.Anchored then
 			continue
 		end
+
+		if camPos then
+			local bPos = (base :: CFrame).Position
+			local dx = bPos.X - camPos.X
+			local dy = bPos.Y - camPos.Y
+			local dz = bPos.Z - camPos.Z
+			if dx * dx + dy * dy + dz * dz > maxDistSq then
+				continue
+			end
+		end
+
 		local phase = part:GetAttribute("Phase") or 0
 		local bob = math.sin(t * (part:GetAttribute("BobSpeed") or 1) + phase)
 			* (part:GetAttribute("BobHeight") or 0)
@@ -60,6 +92,17 @@ RunService.RenderStepped:Connect(function()
 		if typeof(center) ~= "Vector3" or not part.Anchored then
 			continue
 		end
+
+		if camPos then
+			local c = center :: Vector3
+			local dx = c.X - camPos.X
+			local dy = c.Y - camPos.Y
+			local dz = c.Z - camPos.Z
+			if dx * dx + dy * dy + dz * dz > maxDistSq then
+				continue
+			end
+		end
+
 		local angle = t * (part:GetAttribute("Speed") or 0.2) + (part:GetAttribute("Phase") or 0)
 		local radius = part:GetAttribute("Radius") or 10
 		local height = (part:GetAttribute("Height") or 10) + math.sin(t * 0.7 + angle) * 0.8

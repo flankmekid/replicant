@@ -6,6 +6,9 @@
 
 local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Settings = require(ReplicatedStorage.modules:WaitForChild("Settings"))
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -329,3 +332,11 @@ local function UpdateDirectionalMovement(DeltaTime)
 end
 
 RunService.Heartbeat:Connect(UpdateDirectionalMovement)
+
+local function updateTiltToggle()
+	local enabled = Settings.Get("CharacterIK") and not Settings.Get("PotatoMode")
+	script:SetAttribute("Toggle", enabled)
+end
+Settings.Changed("CharacterIK", updateTiltToggle)
+Settings.Changed("PotatoMode", updateTiltToggle)
+updateTiltToggle()

@@ -18,6 +18,8 @@ local ParryService = require(ServerScriptService.modules.parryService)
 local IchorDrops = require(ServerScriptService.modules.IchorDrops)
 local PartyService = require(ServerScriptService.modules.PartyService)
 local ChronoService = require(ServerScriptService.modules.ChronoService)
+local InventoryManager = require(ServerScriptService.modules.inventoryManager)
+local TrinketConfig = require(ReplicatedStorage.modules.TrinketConfig)
 
 local MobAI = {}
 
@@ -606,6 +608,38 @@ local function onDeath(mob)
 				end
 			end
 		end
+
+		-- Trinket drop roll
+		local mobTier = if cfg.IsBoss
+			then "Boss"
+			elseif (cfg.Health or 100) >= 200 then "Elite"
+			else "Common"
+		local trinketChance = if mobTier == "Boss"
+			then 0.70
+			elseif mobTier == "Elite" then 0.40
+			else 0.28
+		if math.random() <= trinketChance then
+			local trinket = TrinketConfig.RollMobTrinket(mobTier)
+			if trinket then
+				local inv = InventoryManager.GetInventory(topDealer)
+				if inv then
+					inv:AddItem(trinket.Name, 1)
+				end
+			end
+		end
+		local deathAt = mob.Model.PrimaryPart.Position
+		for _, ally in ipairs(PartyService.MembersNear(topDealer, deathAt, partyCreditRadius)) do
+			if math.random() <= trinketChance then
+				local trinket = TrinketConfig.RollMobTrinket(mobTier)
+				if trinket then
+					local inv = InventoryManager.GetInventory(ally)
+					if inv then
+						inv:AddItem(trinket.Name, 1)
+					end
+				end
+			end
+		end
+
 		IchorDrops.Grant(topDealer, cfg, mob.Model.PrimaryPart.Position)
 	end
 

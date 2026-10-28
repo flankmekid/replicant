@@ -236,7 +236,7 @@ RunService.Heartbeat:Connect(function()
 			or not player:GetAttribute("HasPressedPlay")
 			or stateHandler.GetState(character, "Ragdolled")
 			or inWater
-			or y < -150
+			or y < -250
 		then
 			t.startY = y
 			t.airborne = not grounded and not inWater

@@ -5,6 +5,9 @@
 
 local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Settings = require(ReplicatedStorage.modules:WaitForChild("Settings"))
 
 local player = Players.LocalPlayer
 local character = script.Parent
@@ -73,6 +76,19 @@ end
 
 RunService.RenderStepped:Connect(function()
 	if not character or not character:FindFirstChild("Torso") then
+		return
+	end
+
+	local enabled = Settings.Get("CharacterIK") and not Settings.Get("PotatoMode")
+	if not enabled then
+		if rightLegOffset ~= 0 or leftLegOffset ~= 0 then
+			rightLegOffset = 0
+			leftLegOffset = 0
+			rightLegRotation = CFrame.new()
+			leftLegRotation = CFrame.new()
+			rightHip.C0 = originRightHipC0
+			leftHip.C0 = originLeftHipC0
+		end
 		return
 	end
 

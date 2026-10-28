@@ -14,6 +14,7 @@ local FallTracker = require(ServerScriptService.modules.FallTracker)
 local SpireRemote = ReplicatedStorage.SpireSystem:WaitForChild("SpireAction")
 local SpireUpdate = ReplicatedStorage.SpireSystem:WaitForChild("SpireUpdate")
 local StateHandler = require(ReplicatedStorage.modules:WaitForChild("stateHandler"))
+local WorldAnchors = require(ReplicatedStorage.modules.WorldAnchors)
 
 -- Declared here because the rest helpers below use them.
 local getSpireDef, isNearSpire
@@ -150,6 +151,23 @@ getSpireDef = function(spireId)
 	return nil
 end
 
+local function getBossShrineDef(shrineId)
+	if not SpireConfig.BossShrines then
+		return nil
+	end
+	for _, b in ipairs(SpireConfig.BossShrines) do
+		if
+			b.Id == shrineId
+			or b.AltarName == shrineId
+			or b.Event == shrineId
+			or (b.NpcModel and b.NpcModel == shrineId)
+		then
+			return b
+		end
+	end
+	return nil
+end
+
 -- The spire prompt reaches 16 studs. The extra distance covers latency.
 local spireRange = 22
 
@@ -213,10 +231,330 @@ local function teleportToSpire(player, spireId)
 	return true, nil
 end
 
+-- Resolves the destination model/part and CFrame for a boss shrine or NPC trigger.
+local function resolveShrineTarget(shrineDef): (CFrame?, BasePart?, Model?)
+	local targetModel: Model? = nil
+	local targetPart: BasePart? = nil
+	local targetCFrame: CFrame? = nil
+
+	-- 1. Try resolving through NpcPath if specified (e.g. { "bossNPCs", "seer", "seerBoss" })
+	if shrineDef.NpcPath then
+		local current: Instance? = workspace
+		for _, seg in ipairs(shrineDef.NpcPath) do
+			if current then
+				current = current:FindFirstChild(seg)
+			end
+		end
+		if current and current:IsA("Model") then
+			targetModel = current
+			targetPart = current.PrimaryPart
+				or (current:FindFirstChild("HumanoidRootPart") :: BasePart?)
+				or current:FindFirstChild("Torso") :: BasePart?
+		elseif current and current:IsA("BasePart") then
+			targetPart = current
+		end
+	end
+
+	-- 2. Try resolving through NpcModel in workspace.bossNPCs
+	if not targetPart and shrineDef.NpcModel then
+		local bossFolder = workspace:FindFirstChild("bossNPCs")
+		if bossFolder then
+			local found = bossFolder:FindFirstChild(shrineDef.NpcModel, true)
+			if found and found:IsA("Model") then
+				targetModel = found
+				targetPart = found.PrimaryPart
+					or (found:FindFirstChild("HumanoidRootPart") :: BasePart?)
+					or found:FindFirstChild("Torso") :: BasePart?
+			elseif found and found:IsA("BasePart") then
+				targetPart = found
+			end
+		end
+	end
+
+	-- 3. Try resolving through workspace:FindFirstChild(shrineDef.AltarName)
+	if not targetPart and shrineDef.AltarName then
+		local altar = workspace:FindFirstChild(shrineDef.AltarName)
+		if altar and altar:IsA("Model") then
+			targetModel = altar
+			targetPart = altar.PrimaryPart or altar:FindFirstChildWhichIsA("BasePart") :: BasePart?
+		elseif altar and altar:IsA("BasePart") then
+			targetPart = altar
+		end
+	end
+
+	-- 4. Try WorldAnchors
+	if not targetPart and shrineDef.AltarName then
+		local anchor = WorldAnchors.Get("Story", shrineDef.AltarName)
+		if anchor then
+			targetPart = anchor
+		end
+	end
+
+	-- 5. Try StoryMarkers
+	if not targetPart and shrineDef.AltarName then
+		local markers = workspace:FindFirstChild("StoryMarkers")
+		if markers then
+			local m = markers:FindFirstChild(shrineDef.AltarName .. "Marker")
+				or markers:FindFirstChild(shrineDef.AltarName)
+			if m and m:IsA("BasePart") then
+				targetPart = m
+			end
+		end
+	end
+
+	-- Check if target is hidden underground (e.g. Arc during a boss fight)
+	if targetPart then
+		local isHidden = (targetModel and targetModel:GetAttribute("HiddenForBoss") == true)
+		local isUnderground = (
+			shrineDef.DefaultPosition
+			and targetPart.Position.Y < shrineDef.DefaultPosition.Y - 50
+		)
+		if isHidden or isUnderground then
+			local markers = workspace:FindFirstChild("StoryMarkers")
+			local marker = markers and markers:FindFirstChild(shrineDef.AltarName .. "Marker")
+			if marker and marker:IsA("BasePart") then
+				targetCFrame = marker.CFrame
+			elseif shrineDef.DefaultPosition then
+				targetCFrame = CFrame.new(shrineDef.DefaultPosition)
+			else
+				targetCFrame = targetPart.CFrame
+			end
+		else
+			targetCFrame = targetPart.CFrame
+		end
+	elseif shrineDef.DefaultPosition then
+		targetCFrame = CFrame.new(shrineDef.DefaultPosition)
+	end
+
+	return targetCFrame, targetPart, targetModel
+end
+
+-- Searches for stable, unobstructed ground near the boss shrine model, anchor, or NPC.
+-- If shrineDef.TeleportBehind is true (e.g. Master Lindamea facing against a cliff edge),
+-- the player is placed behind the target so they land on safe cliff ground, not off the cliff.
+local function findStableShrineCFrame(shrineDef, character: Model): (boolean, CFrame?, string?)
+	local targetCFrame, targetPart, targetModel = resolveShrineTarget(shrineDef)
+	if not targetCFrame then
+		return false, nil, "Boss shrine location not found."
+	end
+
+	-- Forward facing direction along horizontal plane
+	local facing = targetCFrame.LookVector * Vector3.new(1, 0, 1)
+	if facing.Magnitude < 0.01 then
+		facing = Vector3.new(0, 0, -1)
+	else
+		facing = facing.Unit
+	end
+
+	-- If TeleportBehind is true (e.g. Master Lindamea facing a cliff), step backwards
+	-- from the NPC so the player spawns firmly on the cliff ground behind them.
+	local offsetDir = if shrineDef.TeleportBehind then -facing else facing
+
+	local targetPos = targetCFrame.Position
+
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	rayParams.RespectCanCollide = true
+
+	local ignore = { character }
+	if targetModel then
+		table.insert(ignore, targetModel)
+	end
+	if targetPart and targetPart:IsA("Instance") then
+		table.insert(ignore, targetPart)
+	end
+	for _, folderName in ipairs({ "plrManager", "StoryMarkers", "Spawners", "bossNPCs" }) do
+		local folder = workspace:FindFirstChild(folderName)
+		if folder then
+			table.insert(ignore, folder)
+		end
+	end
+	rayParams.FilterDescendantsInstances = ignore
+
+	local overlapParams = OverlapParams.new()
+	overlapParams.FilterType = Enum.RaycastFilterType.Exclude
+	overlapParams.RespectCanCollide = true
+	local overlapIgnore = { character }
+	if targetModel then
+		table.insert(overlapIgnore, targetModel)
+	end
+	if targetPart and targetPart:IsA("Instance") then
+		table.insert(overlapIgnore, targetPart)
+	end
+	for _, folderName in ipairs({ "plrManager", "StoryMarkers", "Spawners", "bossNPCs" }) do
+		local folder = workspace:FindFirstChild(folderName)
+		if folder then
+			table.insert(overlapIgnore, folder)
+		end
+	end
+	overlapParams.FilterDescendantsInstances = overlapIgnore
+
+	local bestPos: Vector3? = nil
+	local chosenDist = 6
+
+	-- Candidate distances from the target (in front, or behind for Seer)
+	local candidateDistances = { 6, 7, 8, 5, 9, 10, 4 }
+	for _, dist in ipairs(candidateDistances) do
+		local targetFlat = targetPos + offsetDir * dist
+		local rayOrigin = targetFlat + Vector3.new(0, 20, 0)
+		local rayResult = workspace:Raycast(rayOrigin, Vector3.new(0, -60, 0), rayParams)
+
+		if
+			rayResult
+			and rayResult.Normal.Y >= 0.5
+			and rayResult.Material ~= Enum.Material.Water
+		then
+			local isVoid = rayResult.Instance:FindFirstAncestor("VOID") ~= nil
+			if not isVoid then
+				local groundPos = rayResult.Position
+				local candidateSpawn = groundPos + Vector3.new(0, 3.1, 0)
+
+				-- Verify volume clearance so the player does not spawn inside a part
+				local bounds = workspace:GetPartBoundsInBox(
+					CFrame.new(candidateSpawn),
+					Vector3.new(2.4, 4.8, 2.4),
+					overlapParams
+				)
+				local obstructed = false
+				for _, part in ipairs(bounds) do
+					if part.CanCollide and part.Transparency < 1 then
+						obstructed = true
+						break
+					end
+				end
+
+				if not obstructed then
+					bestPos = candidateSpawn
+					chosenDist = dist
+					break
+				elseif not bestPos then
+					bestPos = candidateSpawn
+				end
+			end
+		end
+	end
+
+	if not bestPos then
+		bestPos = targetPos + offsetDir * chosenDist + Vector3.new(0, 3.5, 0)
+	end
+
+	-- Orient the player facing the shrine/NPC
+	local lookTarget = Vector3.new(targetPos.X, bestPos.Y, targetPos.Z)
+	local finalCFrame = CFrame.lookAt(bestPos, lookTarget)
+
+	return true, finalCFrame, nil
+end
+
+local function hasAttemptedShrine(player: Player, shrineDef): boolean
+	if
+		DataManager.HasAttemptedBoss(player, shrineDef.AltarName)
+		or DataManager.HasAttemptedBoss(player, shrineDef.Id)
+		or (shrineDef.Event and DataManager.HasAttemptedBoss(player, shrineDef.Event))
+		or (shrineDef.NpcModel and DataManager.HasAttemptedBoss(player, shrineDef.NpcModel))
+	then
+		return true
+	end
+
+	-- Check completed quests and replay cooldowns as proof of previous attempts
+	local questData = DataManager.GetQuestData(player)
+	if questData then
+		if shrineDef.QuestId and table.find(questData.Completed, shrineDef.QuestId) then
+			DataManager.RecordBossAttempt(player, shrineDef.AltarName)
+			return true
+		end
+		if
+			shrineDef.Event
+			and questData.Cooldowns
+			and questData.Cooldowns["Replay:" .. shrineDef.Event]
+		then
+			DataManager.RecordBossAttempt(player, shrineDef.AltarName)
+			return true
+		end
+	end
+
+	return false
+end
+
+local function getAttemptedShrinesList(player: Player): { string }
+	local result = {}
+	if not SpireConfig.BossShrines then
+		return result
+	end
+	for _, shrineDef in ipairs(SpireConfig.BossShrines) do
+		if hasAttemptedShrine(player, shrineDef) then
+			table.insert(result, shrineDef.Id)
+			table.insert(result, shrineDef.AltarName)
+			if shrineDef.Event then
+				table.insert(result, shrineDef.Event)
+			end
+			if shrineDef.NpcModel then
+				table.insert(result, shrineDef.NpcModel)
+			end
+		end
+	end
+	return result
+end
+
+local function teleportToShrine(player, shrineDef)
+	if not hasAttemptedShrine(player, shrineDef) then
+		return false, "You have not attempted this boss fight yet."
+	end
+
+	local cost = SpireConfig.BossShrineCost or 500
+	local success = DataManager.RemoveLiturgy(player, cost)
+	if not success then
+		return false, "Not enough Liturgy. Teleportation costs " .. cost .. " L."
+	end
+
+	local character = player.Character
+	if not character then
+		DataManager.AddLiturgy(player, cost)
+		return false, "Character not found."
+	end
+
+	if character:GetAttribute("InCombat") then
+		DataManager.AddLiturgy(player, cost)
+		return false, "You cannot teleport while in combat."
+	end
+
+	if character:GetAttribute("RiftBearer") then
+		DataManager.AddLiturgy(player, cost)
+		return false, "The Rift Cache cannot be carried through a spire."
+	end
+
+	local root = character:FindFirstChild("HumanoidRootPart")
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	if not root or not hum or hum.Health <= 0 then
+		DataManager.AddLiturgy(player, cost)
+		return false, "Character not ready."
+	end
+
+	local ok, targetCFrame, err = findStableShrineCFrame(shrineDef, character)
+	if not ok or not targetCFrame then
+		DataManager.AddLiturgy(player, cost)
+		return false, err or "Could not find a safe landing spot near the shrine."
+	end
+
+	pcall(function()
+		player:RequestStreamAroundAsync(targetCFrame.Position, 5)
+	end)
+
+	FallTracker.Reset(character)
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+	character:PivotTo(targetCFrame)
+
+	return true, nil
+end
+
 local function restoreSession(player)
 	DataManager.YieldUntilLoaded(player)
 	local attuned = DataManager.GetAttuned(player)
-	SpireUpdate:FireClient(player, "Restore", attuned)
+	local attempted = getAttemptedShrinesList(player)
+	SpireUpdate:FireClient(player, "Restore", {
+		attuned = attuned,
+		attemptedShrines = attempted,
+	})
 end
 
 Players.PlayerAdded:Connect(function(player)
@@ -256,8 +594,18 @@ SpireRemote.OnServerEvent:Connect(function(player, action, spireId)
 	elseif action == "EndRest" then
 		endRest(player)
 		SpireUpdate:FireClient(player, "RestEnded")
+	elseif action == "QueryTravelState" then
+		restoreSession(player)
 	elseif action == "Teleport" then
 		-- Travel needs a rest at a spire, or the Void Spire in the player's hand.
+		local shrineDef = getBossShrineDef(spireId)
+		local spireDef = not shrineDef and getSpireDef(spireId) or nil
+
+		if not shrineDef and not spireDef then
+			SpireUpdate:FireClient(player, "TeleportFailed", "Invalid destination.")
+			return
+		end
+
 		local viaVoidSpire = false
 		if not restingPlayers[player] then
 			local character = player.Character
@@ -269,26 +617,39 @@ SpireRemote.OnServerEvent:Connect(function(player, action, spireId)
 				)
 				return
 			end
-			local readyAt = voidSpireReadyAt[player]
-			if readyAt and os.clock() < readyAt then
-				local remaining = math.ceil(readyAt - os.clock())
-				SpireUpdate:FireClient(
-					player,
-					"TeleportFailed",
-					`The Void Spire is cooling down. {remaining}s remaining.`
-				)
-				return
+			-- Teleporting to boss shrines has no cooldown check or restriction.
+			-- Regular spire travel checks the Void Spire cooldown when away from a spire.
+			if not shrineDef then
+				local readyAt = voidSpireReadyAt[player]
+				if readyAt and os.clock() < readyAt then
+					local remaining = math.ceil(readyAt - os.clock())
+					SpireUpdate:FireClient(
+						player,
+						"TeleportFailed",
+						`The Void Spire is cooling down. {remaining}s remaining.`
+					)
+					return
+				end
 			end
 			viaVoidSpire = true
 		end
+
 		-- Set the destination first, which works while anchored, then end the rest, so the
 		-- player arrives free to move and back in plrManager.alive. endRest does nothing
 		-- for a Void Spire trip, because that player is not resting.
-		local success, err = teleportToSpire(player, spireId)
+		local success, err
+		if shrineDef then
+			success, err = teleportToShrine(player, shrineDef)
+		else
+			success, err = teleportToSpire(player, spireId)
+		end
+
 		if not success then
 			SpireUpdate:FireClient(player, "TeleportFailed", err)
 		else
-			if viaVoidSpire then
+			-- Boss shrine teleports have NO cooldown!
+			-- Only regular spire teleports via Void Spire trigger the cooldown.
+			if viaVoidSpire and not shrineDef then
 				voidSpireReadyAt[player] = os.clock() + voidSpireCooldown
 			end
 			endRest(player)
