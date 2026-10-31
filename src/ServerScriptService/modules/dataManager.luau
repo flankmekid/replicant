@@ -124,6 +124,7 @@ local ProfileTemplate = {
 
 	Attuned = {},
 	BossesAttempted = {},
+	LastSpireRested = nil,
 
 	UnlockedTitles = {},
 	-- The lore entries the player has read, for the Journal's Lore tab.
@@ -462,6 +463,9 @@ function module.PlayerAdded(player)
 		end
 		if not profile.Data.BossesAttempted then
 			profile.Data.BossesAttempted = {}
+		end
+		if profile.Data.LastSpireRested then
+			player:SetAttribute("LastSpireRested", profile.Data.LastSpireRested)
 		end
 
 		if profile.Data.PlayerKills == nil then
@@ -1948,9 +1952,10 @@ end
 -- dataManager.SetActiveQuest() - add a quest to the active list
 -- @player: the player
 -- @questId: the quest ID
+-- @initialProgress: optional initial progress (defaults to 0)
 --
 -- Return: nothing.
-function module.SetActiveQuest(player, questId)
+function module.SetActiveQuest(player, questId, initialProgress)
 	local questData = module.GetQuestData(player)
 	if not questData then
 		return
@@ -1958,12 +1963,27 @@ function module.SetActiveQuest(player, questId)
 	if module.IsQuestActive(player, questId) then
 		return
 	end
-	table.insert(questData.Active, { Id = questId, Progress = 0 })
+	table.insert(questData.Active, { Id = questId, Progress = initialProgress or 0 })
 	-- Track it only if Tracked was never set (nil). false means the player untracked on
 	-- purpose.
 	if questData.Tracked == nil then
 		questData.Tracked = questId
 	end
+end
+
+-- dataManager.SetQuestProgress() - set progress of an active quest
+-- @player: the player
+-- @questId: the quest ID
+-- @progress: the new progress value
+--
+-- Return: the new progress, or 0 when the quest is not active.
+function module.SetQuestProgress(player, questId, progress)
+	local entry = module.GetActiveQuestEntry(player, questId)
+	if not entry then
+		return 0
+	end
+	entry.Progress = progress
+	return entry.Progress
 end
 
 -- dataManager.UpdateQuestProgress() - add progress to an active quest
@@ -2143,6 +2163,33 @@ function module.AddAttuned(player, spireId)
 		return false
 	end
 	table.insert(p.Data.Attuned, spireId)
+	return true
+end
+
+-- dataManager.GetLastSpireRested() - get the last spire a player rested at
+-- @player: the player
+--
+-- Return: the spire ID string or nil.
+function module.GetLastSpireRested(player)
+	local p = Profiles[player]
+	if not p then
+		return nil
+	end
+	return p.Data.LastSpireRested
+end
+
+-- dataManager.SetLastSpireRested() - record the last spire a player rested at
+-- @player: the player
+-- @spireId: the spire ID
+--
+-- Return: true if updated.
+function module.SetLastSpireRested(player, spireId)
+	local p = Profiles[player]
+	if not p then
+		return false
+	end
+	p.Data.LastSpireRested = spireId
+	player:SetAttribute("LastSpireRested", spireId)
 	return true
 end
 
@@ -2362,7 +2409,7 @@ end
 -- Return: nothing.
 function module.SaveLastPosition(player, position)
 	local p = Profiles[player]
-	if not p then
+	if not p or typeof(position) ~= "Vector3" then
 		return
 	end
 	p.Data.LastPosition = { X = position.X, Y = position.Y, Z = position.Z }
@@ -2374,10 +2421,13 @@ end
 -- Return: the Vector3, or nil.
 function module.GetLastPosition(player)
 	local p = Profiles[player]
-	if not p or not p.Data.LastPosition then
+	if not p or not p.Data.LastPosition or typeof(p.Data.LastPosition) ~= "table" then
 		return nil
 	end
 	local pos = p.Data.LastPosition
+	if typeof(pos.X) ~= "number" or typeof(pos.Y) ~= "number" or typeof(pos.Z) ~= "number" then
+		return nil
+	end
 	return Vector3.new(pos.X, pos.Y, pos.Z)
 end
 

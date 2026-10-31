@@ -14,35 +14,49 @@ SpireConfig.Spires = {
 		Name = "Spire of Vael's Rest",
 		Zone = "Vael's Rest",
 		PartName = "Spire_VaelsRest",
+		Position = Vector3.new(-136.025, 159.245, 631.513),
 	},
 	{
 		Id = "Spire_Ashenmere",
 		Name = "Spire of Ashenmere",
 		Zone = "Ashenmere",
 		PartName = "Spire_Ashenmere",
+		Position = Vector3.new(1195.417, 223.328, -740.697),
 	},
 	{
 		Id = "Spire_FortDusk",
 		Name = "Spire of Fort Dusk",
 		Zone = "Fort Dusk",
 		PartName = "Spire_FortDusk",
+		Position = Vector3.new(-881.602, 68.602, -1027.504),
 	},
 	{
 		Id = "Spire_Redmore",
 		Name = "Spire of Redmore",
 		Zone = "The Verdant Wound",
 		PartName = "Spire_Redmore",
+		Position = Vector3.new(638.208, 134.273, -3162.223),
 	},
 	{
 		Id = "Spire_Azim",
 		Name = "Spire of the Azim",
 		Zone = "The Verdant Wound",
 		PartName = "Spire_Azim",
+		Position = Vector3.new(1218.622, 140.970, -6510.332),
 	},
 }
 
 SpireConfig.TeleportCost = 250
 SpireConfig.BossShrineCost = 500
+
+function SpireConfig.GetSpire(spireId: string)
+	for _, spire in ipairs(SpireConfig.Spires) do
+		if spire.Id == spireId then
+			return spire
+		end
+	end
+	return nil
+end
 
 SpireConfig.BossShrines = {
 	{

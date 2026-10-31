@@ -23,6 +23,7 @@ local BuffService = require(ServerScriptService.modules:WaitForChild("BuffServic
 local GuardBarService = require(ServerScriptService.modules:WaitForChild("GuardBarService"))
 local SpeedService = require(ServerScriptService.modules:WaitForChild("SpeedService"))
 local FallTracker = require(ServerScriptService.modules:WaitForChild("FallTracker"))
+local SpireConfig = require(ReplicatedStorage.SpireSystem:WaitForChild("SpireConfig"))
 
 local baseWalkspeed = 16
 local baseJumpHeight = 7.2
@@ -41,6 +42,7 @@ local useHotbarEvent = eventsFolder:WaitForChild("UseHotbar")
 local requestSyncEvent = eventsFolder:WaitForChild("RequestSync")
 local returnToMenuEvent = eventsFolder:WaitForChild("ReturnToMenu")
 local stopWeaponIdleEvent = eventsFolder:WaitForChild("StopWeaponIdle")
+local setCameraFocusEvent = eventsFolder:WaitForChild("SetCameraFocus")
 
 local weaponFolder = ServerStorage:WaitForChild("Weapons")
 local equipmentFolder = ServerStorage:WaitForChild("Equipment")
@@ -52,6 +54,21 @@ end)
 local menuSpawnName = "MenuSpawn"
 local raceSpawnsFolderName = "raceSpawns"
 local tutorialSpawnLoc = workspace:WaitForChild("tutorialSpawn"):WaitForChild("Spawn")
+local voidDeathHeight = -250
+
+local menuAreaCenter = Vector3.new(-3232.28, 29, -1263.27)
+-- Generous bounding box covering the entire spawnRoom (-3352 to -3112, Y=-31 to 89, Z=-1383 to -1143).
+local menuAreaHalfSize = Vector3.new(120, 60, 120)
+
+local function IsInMenuArea(position)
+	if not position then
+		return false
+	end
+	local diff = position - menuAreaCenter
+	return math.abs(diff.X) <= menuAreaHalfSize.X
+		and math.abs(diff.Y) <= menuAreaHalfSize.Y
+		and math.abs(diff.Z) <= menuAreaHalfSize.Z
+end
 
 local spellsList = {
 	"Whirlwind",
@@ -337,23 +354,94 @@ local function StartPositionTracker(player)
 				or state == Enum.HumanoidStateType.RunningNoPhysics
 				or state == Enum.HumanoidStateType.Landed
 				or state == Enum.HumanoidStateType.Seated
+				or humanoid.FloorMaterial ~= Enum.Material.Air
 			)
 
 			if not isGrounded then
 				continue
 			end
 
-			DataManager.SaveLastPosition(player, rootPart.Position)
+			if not IsInMenuArea(rootPart.Position) and rootPart.Position.Y >= voidDeathHeight then
+				DataManager.SaveLastPosition(player, rootPart.Position)
+			end
 		end
 	end)
 end
 
 local function SafeTeleport(rootPart, cframe, description)
-	FallTracker.Reset(rootPart.Parent)
+	if not rootPart then
+		return
+	end
+	local char = rootPart.Parent
+	if char then
+		FallTracker.Reset(char)
+		char:PivotTo(cframe)
+	end
 	rootPart.Anchored = true
+	rootPart.AssemblyLinearVelocity = Vector3.zero
+	rootPart.AssemblyAngularVelocity = Vector3.zero
 	rootPart.CFrame = cframe
+	local player = char and Players:GetPlayerFromCharacter(char)
+	if player then
+		pcall(function()
+			player:RequestStreamAroundAsync(cframe.Position, 5)
+		end)
+	end
 	task.wait(0.1)
+	rootPart.AssemblyLinearVelocity = Vector3.zero
+	rootPart.AssemblyAngularVelocity = Vector3.zero
 	rootPart.Anchored = false
+end
+
+local function SendToMenuSpawn(character)
+	if not character then
+		return
+	end
+
+	if workspace:FindFirstChild("plrManager") and workspace.plrManager:FindFirstChild("noPVP") then
+		character.Parent = workspace.plrManager.noPVP
+	end
+
+	local rootPart = character:WaitForChild("HumanoidRootPart", 5)
+	if not rootPart then
+		return
+	end
+
+	local spawnRoom = workspace:FindFirstChild("spawnRoom")
+		or workspace:WaitForChild("spawnRoom", 5)
+	local menuSpawn = spawnRoom
+		and (spawnRoom:FindFirstChild(menuSpawnName) or spawnRoom:WaitForChild(menuSpawnName, 5))
+	local targetCF
+	if menuSpawn and menuSpawn:IsA("BasePart") then
+		targetCF = CFrame.new(menuSpawn.Position + Vector3.new(0, 3, 0))
+	else
+		warn(
+			`[mainGameHandler] MenuSpawn part '{menuSpawnName}' missing in spawnRoom, using fallback menuAreaCenter.`
+		)
+		targetCF = CFrame.new(menuAreaCenter + Vector3.new(0, 3, 0))
+	end
+
+	FallTracker.Reset(character)
+	character:PivotTo(targetCF)
+	rootPart.CFrame = targetCF
+	rootPart.AssemblyLinearVelocity = Vector3.zero
+	rootPart.AssemblyAngularVelocity = Vector3.zero
+	rootPart.Anchored = true
+
+	local player = Players:GetPlayerFromCharacter(character)
+	if player then
+		pcall(function()
+			player:RequestStreamAroundAsync(targetCF.Position, 5)
+		end)
+	end
+
+	if character:FindFirstChild("MenuProtection") then
+		character.MenuProtection:Destroy()
+	end
+	local ff = Instance.new("ForceField")
+	ff.Name = "MenuProtection"
+	ff.Visible = false
+	ff.Parent = character
 end
 
 local function SendToGameSpawn(character)
@@ -364,6 +452,30 @@ local function SendToGameSpawn(character)
 	end
 
 	local player = Players:GetPlayerFromCharacter(character)
+
+	-- 1. Check if the player has a rested Spire checkpoint to respawn at:
+	if player then
+		local lastSpireId = player:GetAttribute("LastSpireRested")
+			or DataManager.GetLastSpireRested(player)
+		if lastSpireId then
+			local spireDef = SpireConfig.GetSpire(lastSpireId)
+			if spireDef then
+				local spirePart = workspace:FindFirstChild(spireDef.PartName, true)
+				local targetCF = nil
+				if spirePart and spirePart:IsA("BasePart") then
+					targetCF = spirePart.CFrame * CFrame.new(0, 3, 6)
+				elseif spireDef.Position then
+					targetCF = CFrame.new(spireDef.Position + Vector3.new(0, 4, 4))
+				end
+
+				if targetCF then
+					SafeTeleport(rootPart, targetCF, "SpireRespawn (" .. spireDef.Name .. ")")
+					return
+				end
+			end
+		end
+	end
+
 	local raceName = "Human"
 
 	if player then
@@ -453,19 +565,8 @@ local function HandleCharacterLoad(player, character)
 	UpdateArmorVisuals(character, currentVanity)
 	UpdateArmorStats(player, currentArmor)
 
-	if player:GetAttribute("HasPressedPlay") == false then
-		local menuSpawn = workspace.spawnRoom:FindFirstChild(menuSpawnName)
-		if menuSpawn then
-			FallTracker.Reset(character)
-			rootPart.CFrame = CFrame.new(menuSpawn.Position + Vector3.new(0, 3, 0))
-			rootPart.Anchored = true
-			if not character:FindFirstChild("MenuProtection") then
-				local ff = Instance.new("ForceField")
-				ff.Name = "MenuProtection"
-				ff.Visible = true
-				ff.Parent = character
-			end
-		end
+	if player:GetAttribute("HasPressedPlay") ~= true then
+		SendToMenuSpawn(character)
 	else
 		if WaitForData(player) then
 			local isComplete = DataManager.GetTutorialComplete(player)
@@ -605,6 +706,23 @@ end
 
 local function setupPlayer(player)
 	player:SetAttribute("HasPressedPlay", false)
+	local spawnRoom = workspace:FindFirstChild("spawnRoom")
+		or workspace:WaitForChild("spawnRoom", 5)
+	local menuSpawn = spawnRoom
+		and (spawnRoom:FindFirstChild(menuSpawnName) or spawnRoom:WaitForChild(menuSpawnName, 5))
+	if menuSpawn and menuSpawn:IsA("SpawnLocation") then
+		player.RespawnLocation = menuSpawn
+	end
+
+	-- Center initial replication around the menu camera vista so the player never sees unstreamed geometry
+	local menuCam = workspace:FindFirstChild("MenuCam")
+	local loc1 = menuCam and menuCam:FindFirstChild("Location1")
+	local startPart = loc1
+		and (loc1:FindFirstChild("CameraStart") or loc1:FindFirstChildWhichIsA("BasePart"))
+	if startPart then
+		player.ReplicationFocus = startPart
+	end
+
 	task.spawn(function()
 		DataManager.PlayerAdded(player)
 	end)
@@ -618,6 +736,12 @@ local function setupPlayer(player)
 	local function onCharacterAdded(character)
 		-- Clear the buffs of the previous life, so they do not carry over to the new body.
 		BuffService.ClearAll(player, nil)
+
+		-- Immediately place the character at the menu spawn room if they have not pressed play yet.
+		-- This prevents the character from appearing at the world spawn while data is loading.
+		if player:GetAttribute("HasPressedPlay") ~= true then
+			SendToMenuSpawn(character)
+		end
 
 		local diedConn
 		local hum0 = character:WaitForChild("Humanoid")
@@ -655,6 +779,11 @@ local function setupPlayer(player)
 		local hum = character:FindFirstChild("Humanoid")
 		if hum then
 			hum.Health = hum.MaxHealth
+			hum.HealthChanged:Connect(function(newHealth)
+				if newHealth <= 0 and FallTracker.IsImmune(character) then
+					hum.Health = hum.MaxHealth
+				end
+			end)
 		end
 		local playerStats = player:FindFirstChild("PlayerStats")
 		if
@@ -711,19 +840,29 @@ Players.PlayerAdded:Connect(setupPlayer)
 
 Players.PlayerRemoving:Connect(function(player)
 	hotbarDebounce[player] = nil
+	local char = player.Character
+	if char and player:GetAttribute("HasPressedPlay") == true then
+		local rootPart = char:FindFirstChild("HumanoidRootPart")
+		local humanoid = char:FindFirstChild("Humanoid")
+		if
+			rootPart
+			and humanoid
+			and humanoid.Health > 0
+			and not StateHandler.GetState(char, "Downed")
+		then
+			local combatExpiry = player:GetAttribute("CombatLogExpiry")
+			if not (combatExpiry and os.clock() < combatExpiry) then
+				if
+					not IsInMenuArea(rootPart.Position)
+					and rootPart.Position.Y >= voidDeathHeight
+				then
+					DataManager.SaveLastPosition(player, rootPart.Position)
+				end
+			end
+		end
+	end
 	DataManager.PlayerRemoving(player)
 end)
-
-local menuAreaCenter = Vector3.new(-3232.061, 6, -1263.206)
--- Half the menu area size (164 x 158), with a generous Y.
-local menuAreaHalfSize = Vector3.new(82, 20, 79)
-
-local function IsInMenuArea(position)
-	local diff = position - menuAreaCenter
-	return math.abs(diff.X) <= menuAreaHalfSize.X
-		and math.abs(diff.Y) <= menuAreaHalfSize.Y
-		and math.abs(diff.Z) <= menuAreaHalfSize.Z
-end
 
 -- The players between pressing Play and HasPressedPlay turning true.
 local spawning = {}
@@ -734,6 +873,7 @@ spawnEvent.OnServerEvent:Connect(function(player)
 	if player:GetAttribute("HasPressedPlay") or spawning[player] then
 		return
 	end
+	player.ReplicationFocus = nil
 	spawning[player] = true
 	task.delay(2.1, function()
 		spawning[player] = nil
@@ -753,7 +893,7 @@ spawnEvent.OnServerEvent:Connect(function(player)
 		end
 
 		local savedPos = DataManager.GetLastPosition(player)
-		if savedPos and IsInMenuArea(savedPos) then
+		if savedPos and (IsInMenuArea(savedPos) or savedPos.Y < voidDeathHeight) then
 			DataManager.ClearLastPosition(player)
 			savedPos = nil
 		end
@@ -787,6 +927,24 @@ requestSyncEvent.OnServerEvent:Connect(function(player)
 	local inv = InventoryManager.GetInventory(player)
 	if inv then
 		inv:Sync()
+	end
+end)
+
+setCameraFocusEvent.OnServerEvent:Connect(function(player, locationName)
+	if player:GetAttribute("HasPressedPlay") == true then
+		return
+	end
+	local menuCam = workspace:FindFirstChild("MenuCam")
+	if not menuCam then
+		return
+	end
+	local loc = menuCam:FindFirstChild(tostring(locationName))
+	if loc then
+		local startPart = loc:FindFirstChild("CameraStart")
+			or loc:FindFirstChildWhichIsA("BasePart")
+		if startPart then
+			player.ReplicationFocus = startPart
+		end
 	end
 end)
 
@@ -1255,7 +1413,6 @@ onDeathEvent.OnServerEvent:Connect(function(player, char)
 end)
 
 -- Watchdog: any player below the map / in the void is killed cleanly and forced to respawn
-local voidDeathHeight = -250
 RunService.Heartbeat:Connect(function()
 	for _, player in ipairs(Players:GetPlayers()) do
 		local char = player.Character
@@ -1300,41 +1457,53 @@ returnToMenuEvent.OnServerEvent:Connect(function(player)
 		return
 	end
 
-	player:SetAttribute("HasPressedPlay", false)
-
 	local char = player.Character
+
+	-- Save the last position before returning to menu if the player was active in the game
+	if char and player:GetAttribute("HasPressedPlay") == true then
+		local rootPart = char:FindFirstChild("HumanoidRootPart")
+		local humanoid = char:FindFirstChild("Humanoid")
+		if
+			rootPart
+			and humanoid
+			and humanoid.Health > 0
+			and not StateHandler.GetState(char, "Downed")
+		then
+			if not IsInMenuArea(rootPart.Position) and rootPart.Position.Y >= voidDeathHeight then
+				DataManager.SaveLastPosition(player, rootPart.Position)
+			end
+		end
+	end
+
+	player:SetAttribute("HasPressedPlay", false)
 
 	-- Drop every buff before the move to the menu, so no modifier or aura carries into
 	-- the next run. Pass char, so the cleanup sweeps this body.
 	BuffService.ClearAll(player, char)
 
+	local spawnRoom = workspace:FindFirstChild("spawnRoom")
+	local menuSpawn = spawnRoom and spawnRoom:FindFirstChild(menuSpawnName)
+	if menuSpawn and menuSpawn:IsA("SpawnLocation") then
+		player.RespawnLocation = menuSpawn
+	end
+
+	-- Center initial replication around the menu camera vista so the player never sees unstreamed geometry
+	local menuCam = workspace:FindFirstChild("MenuCam")
+	local loc1 = menuCam and menuCam:FindFirstChild("Location1")
+	local startPart = loc1
+		and (loc1:FindFirstChild("CameraStart") or loc1:FindFirstChildWhichIsA("BasePart"))
+	if startPart then
+		player.ReplicationFocus = startPart
+	end
+
 	if not char then
 		return
 	end
 
-	local rootPart = char:FindFirstChild("HumanoidRootPart")
 	local humanoid = char:FindFirstChild("Humanoid")
-
 	if humanoid then
 		humanoid:UnequipTools()
 	end
 
-	char.Parent = workspace.plrManager.noPVP
-	local menuSpawn = workspace.spawnRoom:FindFirstChild(menuSpawnName)
-	if menuSpawn and rootPart then
-		SafeTeleport(
-			rootPart,
-			CFrame.new(menuSpawn.Position + Vector3.new(0, 3, 0)),
-			"MenuSpawn (ReturnToMenu)"
-		)
-		rootPart.Anchored = true
-	end
-
-	if char:FindFirstChild("MenuProtection") then
-		char.MenuProtection:Destroy()
-	end
-	local ff = Instance.new("ForceField")
-	ff.Name = "MenuProtection"
-	ff.Visible = false
-	ff.Parent = char
+	SendToMenuSpawn(char)
 end)

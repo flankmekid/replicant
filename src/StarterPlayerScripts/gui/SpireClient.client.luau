@@ -2064,49 +2064,66 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	end
 end)
 
+local function setupPromptForPart(part, spire)
+	local existing = part:FindFirstChild("AttunePrompt")
+	if not existing then
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.Name = "AttunePrompt"
+		prompt.ObjectText = spire.Zone
+		prompt.KeyboardKeyCode = Enum.KeyCode.E
+		prompt.MaxActivationDistance = 16
+		prompt.RequiresLineOfSight = false
+		prompt.ActionText = if resting
+			then "Rise"
+			elseif attunedSpires[spire.Id] then "Rest"
+			else "Attune"
+		prompt.Parent = part
+
+		local spireId = spire.Id
+
+		prompt.Triggered:Connect(function()
+			-- Using the prompt during a rest ends the rest.
+			if resting then
+				SpireRemote:FireServer("EndRest")
+				return
+			end
+			if attunedSpires[spireId] then
+				-- Attuned: rest here. The server opens the menu through RestStarted.
+				SpireRemote:FireServer("Rest", spireId)
+			else
+				-- Not attuned: attune, and the server starts a rest.
+				SpireRemote:FireServer("Attune", spireId)
+			end
+		end)
+	end
+end
+
 local function setupSpirePrompts()
 	for _, spire in ipairs(SpireConfig.Spires) do
 		local part = Workspace:FindFirstChild(spire.PartName, true)
-		if not part then
-			continue
-		end
-
-		local existing = part:FindFirstChild("AttunePrompt")
-		if not existing then
-			local prompt = Instance.new("ProximityPrompt")
-			prompt.Name = "AttunePrompt"
-			prompt.ObjectText = spire.Zone
-			prompt.KeyboardKeyCode = Enum.KeyCode.E
-			prompt.MaxActivationDistance = 16
-			prompt.RequiresLineOfSight = false
-			prompt.Parent = part
-
-			local spireId = spire.Id
-
-			prompt.Triggered:Connect(function()
-				-- Using the prompt during a rest ends the rest.
-				if resting then
-					SpireRemote:FireServer("EndRest")
-					return
-				end
-				if attunedSpires[spireId] then
-					-- Attuned: rest here. The server opens the menu through RestStarted.
-					SpireRemote:FireServer("Rest", spireId)
-				else
-					-- Not attuned: attune, and the server starts a rest.
-					SpireRemote:FireServer("Attune", spireId)
-				end
-			end)
+		if part then
+			setupPromptForPart(part, spire)
 		end
 	end
 end
+
+Workspace.DescendantAdded:Connect(function(desc)
+	for _, spire in ipairs(SpireConfig.Spires) do
+		if desc.Name == spire.PartName and desc:IsA("BasePart") then
+			setupPromptForPart(desc, spire)
+			break
+		end
+	end
+end)
 
 local function refreshPromptLabels()
 	for _, spire in ipairs(SpireConfig.Spires) do
 		local part = Workspace:FindFirstChild(spire.PartName, true)
 		if part then
 			local prompt = part:FindFirstChild("AttunePrompt")
-			if prompt then
+			if not prompt then
+				setupPromptForPart(part, spire)
+			else
 				if resting then
 					prompt.ActionText = "Rise"
 				elseif attunedSpires[spire.Id] then
@@ -2188,20 +2205,24 @@ SpireUpdate.OnClientEvent:Connect(function(action, payload)
 	elseif action == "RestStarted" then
 		local spireId = payload and payload.spireId
 		local wasNew = payload and payload.wasNew
+		local spireDef = nil
+		for _, sp in ipairs(SpireConfig.Spires) do
+			if sp.Id == spireId then
+				spireDef = sp
+				break
+			end
+		end
+
 		if wasNew then
 			-- A new attunement plays the world effect and the toast.
-			local spireDef = nil
-			for _, sp in ipairs(SpireConfig.Spires) do
-				if sp.Id == spireId then
-					spireDef = sp
-					break
-				end
-			end
 			if spireDef then
 				attunedSpires[spireId] = true
 				task.spawn(playAttunementEffect, spireDef.PartName)
 				refreshPromptLabels()
+				queueToast("Attuned: " .. spireDef.Name .. "\nSpawn point set.")
 			end
+		else
+			queueToast("Rested. Spawn point updated.")
 		end
 		beginRestLocal(spireId)
 		refreshPromptLabels()

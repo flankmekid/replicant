@@ -30,6 +30,9 @@ local function isFallImmune(): boolean
 	if character:GetAttribute("NoFallDamage") == true then
 		return true
 	end
+	if rootPart.Position.Y < -100 then
+		return true
+	end
 	local immuneUntil = character:GetAttribute("FallImmuneUntil")
 		or player:GetAttribute("FallImmuneUntil")
 	if immuneUntil and os.clock() < immuneUntil then

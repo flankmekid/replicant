@@ -16,6 +16,11 @@ local SpireUpdate = ReplicatedStorage.SpireSystem:WaitForChild("SpireUpdate")
 local StateHandler = require(ReplicatedStorage.modules:WaitForChild("stateHandler"))
 local WorldAnchors = require(ReplicatedStorage.modules.WorldAnchors)
 
+-- Lower the destroy height so underground boss arenas below the void never cause Roblox to kill players.
+pcall(function()
+	workspace.FallenPartsDestroyHeight = math.min(workspace.FallenPartsDestroyHeight, -50000)
+end)
+
 -- Declared here because the rest helpers below use them.
 local getSpireDef, isNearSpire
 
@@ -107,6 +112,7 @@ local function beginRest(player, spireId)
 
 	fullRestore(player)
 	restingPlayers[player] = { spireId = spireId }
+	DataManager.SetLastSpireRested(player, spireId)
 	return true, nil
 end
 
@@ -226,8 +232,16 @@ local function teleportToSpire(player, spireId)
 		return false, "Character not ready."
 	end
 
-	FallTracker.Reset(character)
-	root.CFrame = targetPart.CFrame * CFrame.new(0, 3, 6)
+	FallTracker.Reset(character, 10)
+	local targetCF = targetPart.CFrame * CFrame.new(0, 3, 6)
+	pcall(function()
+		player:RequestStreamAroundAsync(targetCF.Position, 5)
+	end)
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+	root.CFrame = targetCF
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
 	return true, nil
 end
 
@@ -237,8 +251,42 @@ local function resolveShrineTarget(shrineDef): (CFrame?, BasePart?, Model?)
 	local targetPart: BasePart? = nil
 	local targetCFrame: CFrame? = nil
 
-	-- 1. Try resolving through NpcPath if specified (e.g. { "bossNPCs", "seer", "seerBoss" })
-	if shrineDef.NpcPath then
+	-- 1. Try resolving by shrine name or ID in workspace / WorldAnchors (e.g. "Shrine_PrimalMaw", "PrimalMawShrine", "Shrine of the Primal Maw")
+	local shrineCandidates = {
+		shrineDef.Id,
+		shrineDef.Name,
+	}
+	if shrineDef.Id then
+		table.insert(shrineCandidates, (shrineDef.Id:gsub("Shrine_", "") .. "Shrine"))
+	end
+
+	for _, name in ipairs(shrineCandidates) do
+		local anchor = WorldAnchors.Get("Story", name)
+		if anchor then
+			targetPart = anchor
+			break
+		end
+		local found = workspace:FindFirstChild(name, true)
+		if
+			found and not found:IsDescendantOf(workspace:FindFirstChild("plrManager") or workspace)
+		then
+			if found:IsA("Model") then
+				targetModel = found
+				targetPart = found.PrimaryPart
+					or found:FindFirstChild("HumanoidRootPart") :: BasePart?
+					or found:FindFirstChildWhichIsA("BasePart")
+				if targetPart then
+					break
+				end
+			elseif found:IsA("BasePart") then
+				targetPart = found
+				break
+			end
+		end
+	end
+
+	-- 2. Try resolving through NpcPath if specified (e.g. { "bossNPCs", "seer", "seerBoss" })
+	if not targetPart and shrineDef.NpcPath then
 		local current: Instance? = workspace
 		for _, seg in ipairs(shrineDef.NpcPath) do
 			if current then
@@ -255,7 +303,7 @@ local function resolveShrineTarget(shrineDef): (CFrame?, BasePart?, Model?)
 		end
 	end
 
-	-- 2. Try resolving through NpcModel in workspace.bossNPCs
+	-- 3. Try resolving through NpcModel in workspace.bossNPCs
 	if not targetPart and shrineDef.NpcModel then
 		local bossFolder = workspace:FindFirstChild("bossNPCs")
 		if bossFolder then
@@ -271,7 +319,7 @@ local function resolveShrineTarget(shrineDef): (CFrame?, BasePart?, Model?)
 		end
 	end
 
-	-- 3. Try resolving through workspace:FindFirstChild(shrineDef.AltarName)
+	-- 4. Try resolving through workspace:FindFirstChild(shrineDef.AltarName)
 	if not targetPart and shrineDef.AltarName then
 		local altar = workspace:FindFirstChild(shrineDef.AltarName)
 		if altar and altar:IsA("Model") then
@@ -282,7 +330,7 @@ local function resolveShrineTarget(shrineDef): (CFrame?, BasePart?, Model?)
 		end
 	end
 
-	-- 4. Try WorldAnchors
+	-- 5. Try WorldAnchors
 	if not targetPart and shrineDef.AltarName then
 		local anchor = WorldAnchors.Get("Story", shrineDef.AltarName)
 		if anchor then
@@ -290,7 +338,7 @@ local function resolveShrineTarget(shrineDef): (CFrame?, BasePart?, Model?)
 		end
 	end
 
-	-- 5. Try StoryMarkers
+	-- 6. Try StoryMarkers
 	if not targetPart and shrineDef.AltarName then
 		local markers = workspace:FindFirstChild("StoryMarkers")
 		if markers then
@@ -302,14 +350,10 @@ local function resolveShrineTarget(shrineDef): (CFrame?, BasePart?, Model?)
 		end
 	end
 
-	-- Check if target is hidden underground (e.g. Arc during a boss fight)
+	-- Check if target NPC is hidden underground (Arc during her boss fight)
 	if targetPart then
 		local isHidden = (targetModel and targetModel:GetAttribute("HiddenForBoss") == true)
-		local isUnderground = (
-			shrineDef.DefaultPosition
-			and targetPart.Position.Y < shrineDef.DefaultPosition.Y - 50
-		)
-		if isHidden or isUnderground then
+		if isHidden then
 			local markers = workspace:FindFirstChild("StoryMarkers")
 			local marker = markers and markers:FindFirstChild(shrineDef.AltarName .. "Marker")
 			if marker and marker:IsA("BasePart") then
@@ -363,7 +407,14 @@ local function findStableShrineCFrame(shrineDef, character: Model): (boolean, CF
 	if targetPart and targetPart:IsA("Instance") then
 		table.insert(ignore, targetPart)
 	end
-	for _, folderName in ipairs({ "plrManager", "StoryMarkers", "Spawners", "bossNPCs" }) do
+	for _, folderName in ipairs({
+		"plrManager",
+		"StoryMarkers",
+		"Spawners",
+		"bossNPCs",
+		"VOID",
+		"Void",
+	}) do
 		local folder = workspace:FindFirstChild(folderName)
 		if folder then
 			table.insert(ignore, folder)
@@ -381,7 +432,14 @@ local function findStableShrineCFrame(shrineDef, character: Model): (boolean, CF
 	if targetPart and targetPart:IsA("Instance") then
 		table.insert(overlapIgnore, targetPart)
 	end
-	for _, folderName in ipairs({ "plrManager", "StoryMarkers", "Spawners", "bossNPCs" }) do
+	for _, folderName in ipairs({
+		"plrManager",
+		"StoryMarkers",
+		"Spawners",
+		"bossNPCs",
+		"VOID",
+		"Void",
+	}) do
 		local folder = workspace:FindFirstChild(folderName)
 		if folder then
 			table.insert(overlapIgnore, folder)
@@ -390,21 +448,29 @@ local function findStableShrineCFrame(shrineDef, character: Model): (boolean, CF
 	overlapParams.FilterDescendantsInstances = overlapIgnore
 
 	local bestPos: Vector3? = nil
-	local chosenDist = 6
+	local chosenDist = 4
 
-	-- Candidate distances from the target (in front, or behind for Seer)
-	local candidateDistances = { 6, 7, 8, 5, 9, 10, 4 }
+	-- Candidate distances from the target (start close so we never step off a ledge or cliff)
+	local candidateDistances = { 2, 3, 1, 0, 4, -2, -3, 5, 6 }
 	for _, dist in ipairs(candidateDistances) do
 		local targetFlat = targetPos + offsetDir * dist
-		local rayOrigin = targetFlat + Vector3.new(0, 20, 0)
-		local rayResult = workspace:Raycast(rayOrigin, Vector3.new(0, -60, 0), rayParams)
+		-- Cast from only 6 studs above targetFlat down 80 studs so we don't start above ceilings or void kill barriers
+		local rayOrigin = targetFlat + Vector3.new(0, 6, 0)
+		local rayResult = workspace:Raycast(rayOrigin, Vector3.new(0, -80, 0), rayParams)
 
 		if
 			rayResult
-			and rayResult.Normal.Y >= 0.5
+			and rayResult.Normal.Y >= 0.4
 			and rayResult.Material ~= Enum.Material.Water
 		then
-			local isVoid = rayResult.Instance:FindFirstAncestor("VOID") ~= nil
+			local hitInst = rayResult.Instance
+			local isVoid = hitInst
+				and (
+					hitInst:FindFirstAncestor("VOID") ~= nil
+					or hitInst:FindFirstAncestor("Void") ~= nil
+					or hitInst.Name:lower():find("void") ~= nil
+					or hitInst.Name:lower():find("kill") ~= nil
+				)
 			if not isVoid then
 				local groundPos = rayResult.Position
 				local candidateSpawn = groundPos + Vector3.new(0, 3.1, 0)
@@ -435,7 +501,10 @@ local function findStableShrineCFrame(shrineDef, character: Model): (boolean, CF
 	end
 
 	if not bestPos then
-		bestPos = targetPos + offsetDir * chosenDist + Vector3.new(0, 3.5, 0)
+		local fallbackY = if targetPart and targetPart:IsA("BasePart")
+			then (targetPart.Position.Y + targetPart.Size.Y / 2 + 3.1)
+			else (targetPos.Y + 3.1)
+		bestPos = Vector3.new(targetPos.X, fallbackY, targetPos.Z)
 	end
 
 	-- Orient the player facing the shrine/NPC
@@ -539,10 +608,21 @@ local function teleportToShrine(player, shrineDef)
 		player:RequestStreamAroundAsync(targetCFrame.Position, 5)
 	end)
 
-	FallTracker.Reset(character)
+	FallTracker.Reset(character, 10)
 	root.AssemblyLinearVelocity = Vector3.zero
 	root.AssemblyAngularVelocity = Vector3.zero
 	character:PivotTo(targetCFrame)
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+
+	local shield = character:FindFirstChild("TeleportShield")
+	if not shield then
+		shield = Instance.new("ForceField")
+		shield.Name = "TeleportShield"
+		shield.Visible = false
+		shield.Parent = character
+		game:GetService("Debris"):AddItem(shield, 8)
+	end
 
 	return true, nil
 end

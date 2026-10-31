@@ -363,7 +363,10 @@ local function buildRelief(rawGrid: string, cols: number, rows: number, cellSize
 end
 
 local function loadRelief()
-	local folder = Workspace:WaitForChild(MapConfig.BOUND_FOLDER)
+	local folder = Workspace:WaitForChild(MapConfig.BOUND_FOLDER, 10)
+	if not folder then
+		return
+	end
 	local function tryBuild()
 		local grid = folder:GetAttribute("ReliefGrid")
 		local cols = folder:GetAttribute("ReliefCols")
@@ -468,13 +471,14 @@ end
 local function buildSpires()
 	for _, spire in ipairs(SpireConfig.Spires) do
 		local part = Workspace:FindFirstChild(spire.PartName, true)
-		if not part or not part:IsA("BasePart") then
+		local pos = (part and part:IsA("BasePart")) and part.Position or spire.Position
+		if not pos then
 			continue
 		end
 		local holder = Instance.new("Frame")
 		holder.Name = spire.Id
 		holder.AnchorPoint = Vector2.new(0.5, 0.5)
-		holder.Position = toScale(part.Position.X, part.Position.Z)
+		holder.Position = toScale(pos.X, pos.Z)
 		holder.Size = UDim2.fromOffset(12, 12)
 		holder.BackgroundTransparency = 1
 		holder.ZIndex = 3

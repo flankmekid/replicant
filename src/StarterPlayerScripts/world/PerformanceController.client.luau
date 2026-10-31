@@ -25,7 +25,9 @@ end
 
 local function applyGrass()
 	local enabled = Settings.Get("TerrainGrass") and not Settings.Get("PotatoMode")
-	Workspace.Terrain.Decoration = enabled
+	pcall(function()
+		(Workspace.Terrain :: any).Decoration = enabled
+	end)
 end
 
 ---------------------------------------------------------------------------------------
