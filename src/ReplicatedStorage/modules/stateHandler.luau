@@ -222,7 +222,22 @@ end
 -- On the client this does not see server states. Use GetStateAttr there.
 --
 -- Return: the state value, or nil.
-function module.GetState(char, stateKey: string)
+function module.GetState(charOrSelf, stateKeyOrChar: string, maybeKey: string?)
+	local char = charOrSelf
+	local stateKey = stateKeyOrChar
+	if charOrSelf == module then
+		char = stateKeyOrChar
+		stateKey = maybeKey :: string
+	end
+	if not char then
+		return nil
+	end
+	if stateKey == "Parrying" then
+		local autoUntil = char:GetAttribute("AutoParryUntil")
+		if autoUntil and workspace:GetServerTimeNow() < autoUntil then
+			return true
+		end
+	end
 	if states[char] then
 		return states[char][stateKey]
 	end
@@ -287,6 +302,9 @@ function module.WatchInterrupt(char, window, onInterrupt)
 
 	local function trigger()
 		if fired then
+			return
+		end
+		if char:GetAttribute("HyperArmor") then
 			return
 		end
 		fired = true
@@ -382,6 +400,9 @@ function module.SetStun(char, value: boolean, duration: number, stunSpeed: numbe
 	end
 
 	if value then
+		if duration and duration <= 0 then
+			return
+		end
 		-- Hyper armor: the attacker keeps their move. Damage still applies, so this is
 		-- armor, not immunity.
 		if char:GetAttribute("HyperArmor") then
@@ -404,9 +425,10 @@ function module.SetStun(char, value: boolean, duration: number, stunSpeed: numbe
 			SpeedService.Push(char, "Stun", stunSpeed, SpeedService.Priority.STUN)
 		end
 
-		-- Disable the Jumping state instead of zeroing JumpPower: it works from the server,
-		-- cancels a queued jump, and needs no saved value.
+		-- Disable the Jumping state and zero JumpPower/JumpHeight so the character cannot jump during stun.
 		humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
+		humanoid.JumpPower = 0
+		humanoid.JumpHeight = 0
 
 		states[char]["Stunned"] = true
 		char:SetAttribute("Stunned", true)
@@ -424,6 +446,9 @@ function module.SetStun(char, value: boolean, duration: number, stunSpeed: numbe
 				end
 				if char:FindFirstChild("Humanoid") and not states[char]["Downed"] then
 					char.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+					local jumpMult = char:GetAttribute("JumpBoost") or 1
+					char.Humanoid.JumpHeight = 7.2 * jumpMult
+					char.Humanoid.JumpPower = 50 * jumpMult
 				end
 
 				clearKey(char, "Stunned")
@@ -451,6 +476,9 @@ function module.SetStun(char, value: boolean, duration: number, stunSpeed: numbe
 			end
 			if char:FindFirstChild("Humanoid") and not states[char]["Downed"] then
 				char.Humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+				local jumpMult = char:GetAttribute("JumpBoost") or 1
+				char.Humanoid.JumpHeight = 7.2 * jumpMult
+				char.Humanoid.JumpPower = 50 * jumpMult
 			end
 
 			clearKey(char, "Stunned")
@@ -516,5 +544,76 @@ game.Players.PlayerRemoving:Connect(function(plr)
 		end
 	end
 end)
+
+-- stateHandler.PlayDodgeGhost() - plays visual ghosting / semi-transparency on a dodging character
+-- safely without corrupting cloaks, race-invisible parts, or crippled limbs.
+function module.PlayDodgeGhost(targetChar: Model, duration: number?)
+	if not targetChar or not targetChar.Parent then
+		return
+	end
+	-- If the character is actively cloaked (e.g. Ancestor Bat Blink or Seer Phantom Step),
+	-- or is marked not to change transparency (e.g. Arcueid), NEVER tamper with transparency!
+	if
+		targetChar:GetAttribute("Cloaked")
+		or targetChar:GetAttribute("NoTransparencyChange")
+		or targetChar.Name == "arcBossFight"
+		or targetChar.Name == "Arcueid"
+	then
+		return
+	end
+
+	local dur = duration or 0.3
+	local targetHRP = targetChar:FindFirstChild("HumanoidRootPart")
+
+	-- Read player race to respect naturally invisible race limbs (Seer/Maw head, Cruor right arm)
+	local player = game:GetService("Players"):GetPlayerFromCharacter(targetChar)
+	local stats = player and player:FindFirstChild("PlayerStats")
+	local raceVal = stats and stats:FindFirstChild("Race") and stats.Race.Value
+
+	-- Ghost token prevents multiple rapid dodge hits from overwriting each other's restoration
+	local ghostToken = (targetChar:GetAttribute("DodgeGhostToken") or 0) + 1
+	targetChar:SetAttribute("DodgeGhostToken", ghostToken)
+
+	for _, part in ipairs(targetChar:GetChildren()) do
+		if part:IsA("BasePart") and part ~= targetHRP and part.Name ~= "Head" then
+			-- Respect Maw arm/leg bite
+			if part.Name == "Left Arm" and targetChar:GetAttribute("CrippledArm") then
+				continue
+			end
+			if
+				(part.Name == "Left Leg" or part.Name == "Right Leg")
+				and targetChar:GetAttribute("CrippledLeg")
+			then
+				continue
+			end
+			-- Respect Cruor right arm
+			if part.Name == "Right Arm" and raceVal == "Cruor" then
+				continue
+			end
+
+			local oldTrans = part.Transparency
+			part.Transparency = 0.7
+
+			task.delay(dur, function()
+				if not part or not part.Parent or not targetChar or not targetChar.Parent then
+					return
+				end
+				-- If the character cloaked during the delay, do NOT uncloak them!
+				if targetChar:GetAttribute("Cloaked") then
+					return
+				end
+				-- Only the latest ghost token should reset the transparency
+				if targetChar:GetAttribute("DodgeGhostToken") == ghostToken then
+					targetChar:SetAttribute("DodgeGhostToken", nil)
+					if oldTrans < 0.7 then
+						part.Transparency = oldTrans
+					else
+						part.Transparency = 0
+					end
+				end
+			end)
+		end
+	end
+end
 
 return module

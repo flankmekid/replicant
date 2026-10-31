@@ -9,6 +9,7 @@ local module = {}
 
 local Players = game:GetService("Players")
 local RP = game:GetService("ReplicatedStorage")
+local UIS = game:GetService("UserInputService")
 local ServerRemote = RP.remotes.server
 
 local plr = Players.LocalPlayer
@@ -21,6 +22,7 @@ local blockCooldown = 0.35
 
 local isBlocking = false
 local nextBlockTime = 0
+local fHeld = false
 
 local function getEquippedTool()
 	local currentCharacter = plr.Character
@@ -106,13 +108,8 @@ function module.Parry()
 	RP.assets.sounds.BlockStart:Play()
 end
 
--- Block.Hold() - start blocking (hold F)
---
--- A pure block with no parry window. Not allowed while stunned, because a stunned
--- player gets only the parry. The block cooldown applies.
---
--- Return: nothing.
-function module.Hold()
+-- Try starting a block if conditions allow.
+local function tryStartBlock()
 	local char = plr.Character
 	if not char then
 		return
@@ -144,7 +141,13 @@ function module.Hold()
 		return
 	end
 
-	if os.clock() < nextBlockTime then
+	local now = os.clock()
+	if now < nextBlockTime then
+		task.delay(nextBlockTime - now, function()
+			if (fHeld or UIS:IsKeyDown(Enum.KeyCode.F)) and not isBlocking then
+				tryStartBlock()
+			end
+		end)
 		return
 	end
 
@@ -158,10 +161,22 @@ function module.Hold()
 	})
 end
 
+-- Block.Hold() - start blocking (hold F)
+--
+-- A pure block with no parry window. If held during hitstun, the character buffers
+-- the block and begins blocking immediately upon exiting hitstun.
+--
+-- Return: nothing.
+function module.Hold()
+	fHeld = true
+	tryStartBlock()
+end
+
 -- Block.Release() - stop blocking (release F)
 --
 -- Return: nothing.
 function module.Release()
+	fHeld = false
 	local char = plr.Character
 	local weapon = getEquippedTool()
 	local cfg = weapon and WeaponConfig[weapon]
@@ -190,6 +205,23 @@ end
 module.GB = function(ochar, echar)
 	module.Release()
 end
+
+-- Listen to hitstun ending so holding F starts blocking immediately upon exit.
+local function hookChar(char)
+	if not char then
+		return
+	end
+	char:GetAttributeChangedSignal("Stunned"):Connect(function()
+		if not char:GetAttribute("Stunned") and (fHeld or UIS:IsKeyDown(Enum.KeyCode.F)) then
+			tryStartBlock()
+		end
+	end)
+end
+
+if plr.Character then
+	hookChar(plr.Character)
+end
+plr.CharacterAdded:Connect(hookChar)
 
 -- The old names, kept for callers that may still use them.
 module.Block = module.Hold

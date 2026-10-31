@@ -202,9 +202,13 @@ function module.ServerCheck(plr)
 	Hitbox:WeldTo(humrp, CFrame.new(1, -1, -4))
 
 	local alreadyHit = {}
+	local attackCancelled = false
 
 	-- Connect before Start, so the first hit is not missed.
 	Hitbox.HitSomeone:Connect(function(hitCharsTable)
+		if attackCancelled then
+			return
+		end
 		for _, hit in pairs(hitCharsTable) do
 			local humanoid = hit:FindFirstChild("Humanoid")
 			local targetChar = humanoid and humanoid.Parent
@@ -275,6 +279,12 @@ function module.ServerCheck(plr)
 				end
 
 				if StateHandler.GetState(targetChar, "Parrying") then
+					attackCancelled = true
+					Hitbox:Destroy()
+					char:SetAttribute("HyperArmor", nil)
+					targetChar:SetAttribute("AutoParryUntil", workspace:GetServerTimeNow() + 0.3)
+					StateHandler.SetState(targetChar, "Parrying", true, 0.3)
+
 					ReplicateRemote:FireAllClients({
 						Type = "Combat",
 						Action = "E",
@@ -427,17 +437,31 @@ function module.ServerCheck(plr)
 	end)
 
 	StateHandler.SetState(char, "E", true, 0.5)
-	if not StateHandler.GetState(char, "Stunned") or StateHandler.GetState(char, "Parried") then
+	if not attackCancelled and not StateHandler.GetState(char, "Stunned") then
 		Hitbox:Start()
 	end
 
 	task.wait(0.1)
+
+	if attackCancelled or StateHandler.GetState(char, "Stunned") then
+		pcall(function()
+			Hitbox:Destroy()
+		end)
+		return
+	end
 
 	Hitbox:Stop()
 
 	Hitbox:ClearTaggedChars()
 
 	task.wait(0.2)
+
+	if attackCancelled or StateHandler.GetState(char, "Stunned") then
+		pcall(function()
+			Hitbox:Destroy()
+		end)
+		return
+	end
 
 	-- The second, longer dash carries the multihit through.
 	local lungeSpeed, lungeLife = DashConfig.Get("TantoE2")
@@ -450,13 +474,15 @@ function module.ServerCheck(plr)
 
 	rightSwing(char)
 
-	if not StateHandler.GetState(char, "Stunned") or StateHandler.GetState(char, "Parried") then
+	if not attackCancelled and not StateHandler.GetState(char, "Stunned") then
 		Hitbox:Start()
 	end
 
 	task.wait(0.2)
 
-	Hitbox:Destroy()
+	pcall(function()
+		Hitbox:Destroy()
+	end)
 	if v[plr] then
 		v[plr]:Destroy()
 		v[plr] = nil

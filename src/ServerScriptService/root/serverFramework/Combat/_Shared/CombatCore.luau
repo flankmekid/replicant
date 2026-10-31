@@ -457,6 +457,80 @@ local function eKnockback(char, targetChar, targetHRP, attackerHRP, direction, k
 	StateHandler.SetStun(targetChar, true, eHitstun, hitstunStunspeed)
 end
 
+-- CombatCore.CancelAttacks() - cancel any active attack in flight for a character
+-- @char: the character
+--
+-- Cancels attack tokens, removes dash / lunge body movers, cleans up active attack state,
+-- and cancels any live or subsequent hitboxes.
+--
+-- Return: nothing.
+function module.CancelAttacks(char)
+	if not char then
+		return
+	end
+	local token = activeAttacks[char]
+	if token then
+		token.cancelled = true
+		activeAttacks[char] = nil
+	end
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	if hrp then
+		for _, mover in ipairs(hrp:GetChildren()) do
+			if
+				mover:IsA("BodyVelocity")
+				or mover:IsA("LinearVelocity")
+				or mover:IsA("BodyGyro")
+			then
+				if mover.Name ~= "JuggleHold" and mover.Name ~= "JuggleAlign" then
+					mover:Destroy()
+				end
+			end
+		end
+	end
+	StateHandler.RemoveStates(char, "Windup")
+	StateHandler.RemoveStates(char, "Active")
+	StateHandler.RemoveStates(char, "M1")
+	StateHandler.RemoveStates(char, "M2")
+	StateHandler.RemoveStates(char, "E")
+	HitboxClass.CancelForCharacter(char)
+end
+
+function module.PlayHyperArmorIndicator(char)
+	if not char or not char:FindFirstChild("HumanoidRootPart") then
+		return nil
+	end
+	local dangerFX = RP:FindFirstChild("assets")
+		and RP.assets:FindFirstChild("FX")
+		and RP.assets.FX:FindFirstChild("danger")
+	if not dangerFX then
+		return nil
+	end
+
+	local NewShield = dangerFX:Clone()
+	game.Debris:AddItem(NewShield, 1)
+	local WeldCon = Instance.new("WeldConstraint")
+	WeldCon.Parent = NewShield
+	NewShield.Parent = char
+	local parrysfx = Instance.new("Sound")
+	parrysfx.Parent = char:FindFirstChild("Torso") or char.HumanoidRootPart
+	parrysfx.SoundId = "rbxassetid://7100154577"
+	parrysfx.Volume = 0.5
+	parrysfx.RollOffMaxDistance = 60
+	parrysfx.RollOffMinDistance = 10
+	parrysfx.RollOffMode = Enum.RollOffMode.Inverse
+	NewShield.CFrame = char.HumanoidRootPart.CFrame * CFrame.new(0, 5, 0)
+	WeldCon.Part0 = char.HumanoidRootPart
+	WeldCon.Part1 = NewShield
+	TweenService:Create(
+		NewShield,
+		TweenInfo.new(0.1, Enum.EasingStyle.Cubic, Enum.EasingDirection.InOut),
+		{ Transparency = 1, Color = Color3.fromRGB(255, 0, 0) }
+	):Play()
+	parrysfx:Play()
+	game.Debris:AddItem(parrysfx, 3)
+	return NewShield
+end
+
 -- The action argument is the replication tag: "M1", "M2", or "E". The ctx table holds
 -- dmg, guardbreak, onDamage, xpMultiplier, xpName, applyKnockback, hitstopDuration,
 -- and token.
@@ -505,26 +579,16 @@ local function resolveHit(plr, char, Hitbox, action, ctx)
 					effect.Enabled = true
 					game.Debris:AddItem(sound, 3)
 					game.Debris:AddItem(effect, 0.3)
-					if targetChar:FindFirstChild("Torso") then
-						for _, part in pairs(targetChar:GetChildren()) do
-							if
-								part:IsA("BasePart")
-								and part ~= targetHRP
-								and part.Name ~= "Head"
-								and part.Name ~= "Left Arm"
-							then
-								local oldTrans = part.Transparency
-								part.Transparency = 0.7
-								task.delay(0.3, function()
-									part.Transparency = oldTrans
-								end)
-							end
-						end
-					end
+					StateHandler.PlayDodgeGhost(targetChar)
 					continue
 				end
 
 				local function doAttack(extraDmg, knockbackDistance)
+					-- Non-hyperarmored moves (including multi-hit attacks) are interrupted when taking a hit.
+					if not targetChar:GetAttribute("HyperArmor") then
+						module.CancelAttacks(targetChar)
+					end
+
 					local direction = (targetHRP.Position - attackerHRP.Position).Unit
 					-- Knockback runs before damage, so a hit that downs the target never stuns or
 					-- juggles the downed body. The knockback closure is the only source of weapon
@@ -599,7 +663,10 @@ local function resolveHit(plr, char, Hitbox, action, ctx)
 				-- When the target is mid-attack, the fighter whose hitbox started first wins.
 				local targetToken = activeAttacks[targetChar]
 				if targetToken then
-					local iAmArmored = ctx.token and ctx.token.hyperArmored
+					local iAmArmored = (ctx.token and ctx.token.hyperArmored)
+						or char:GetAttribute("HyperArmor")
+					local targetArmored = targetToken.hyperArmored
+						or targetChar:GetAttribute("HyperArmor")
 					if
 						targetToken.hitboxStart
 						and ctx.token
@@ -610,18 +677,31 @@ local function resolveHit(plr, char, Hitbox, action, ctx)
 						-- the hit and keeps swinging.
 						if not iAmArmored then
 							ctx.token.cancelled = true
+							module.CancelAttacks(char)
 							AnimationHandler.StopAnim(char, "ALL")
 							Hitbox:Destroy()
 							return
 						end
-					elseif not targetToken.hyperArmored then
+					elseif not targetArmored then
 						-- We started first, it is a tie, or the target is still in windup.
 						-- An armored target is not cancelled.
-						targetToken.cancelled = true
+						module.CancelAttacks(targetChar)
 						AnimationHandler.StopAnim(targetChar, "ALL")
 					end
 				end
 				if StateHandler.GetState(targetChar, "Parrying") then
+					-- Immediately cancel the attacker's multi-hit attack and destroy any subsequent hitboxes
+					Hitbox:Destroy()
+					char:SetAttribute("HyperArmor", nil)
+					if ctx.token then
+						ctx.token.cancelled = true
+					end
+					module.CancelAttacks(char)
+
+					-- Grant 0.3s of auto-parry frames to the parrying character
+					targetChar:SetAttribute("AutoParryUntil", workspace:GetServerTimeNow() + 0.3)
+					StateHandler.SetState(targetChar, "Parrying", true, 0.3)
+
 					ReplicateRemote:FireAllClients({
 						Type = "Combat",
 						Action = action,
@@ -850,6 +930,7 @@ function module.RunM1(plr, cfg, opts)
 	token.hyperArmored = hyperArmored
 	if hyperArmored then
 		char:SetAttribute("HyperArmor", true)
+		token.shield = module.PlayHyperArmorIndicator(char)
 	end
 
 	-- A stun or a down during the swing cancels it.
@@ -865,6 +946,9 @@ function module.RunM1(plr, cfg, opts)
 		if hyperArmored then
 			char:SetAttribute("HyperArmor", nil)
 		end
+		if token.shield then
+			token.shield = nil
+		end
 		if activeAttacks[char] == token then
 			activeAttacks[char] = nil
 		end
@@ -872,6 +956,10 @@ function module.RunM1(plr, cfg, opts)
 	local function abort()
 		StateHandler.RemoveStates(char, "Windup")
 		StateHandler.RemoveStates(char, "Active")
+		if token.shield then
+			token.shield:Destroy()
+			token.shield = nil
+		end
 		-- The M1 slow lasts through the recovery. An interrupted swing must reset it here,
 		-- or the attacker stays slow. ResetSpeed does nothing when no slow is stored.
 		if cfg.setSpeed then
@@ -1200,27 +1288,7 @@ function module.RunM2(plr, cfg, opts)
 		end
 	end
 
-	local NewShield = RP.assets.FX.danger:Clone()
-	game.Debris:AddItem(NewShield, 1)
-	local WeldCon = Instance.new("WeldConstraint", NewShield)
-	NewShield.Parent = char
-	local parrysfx = Instance.new("Sound")
-	parrysfx.Parent = char.Torso
-	parrysfx.SoundId = "rbxassetid://7100154577"
-	parrysfx.Volume = 0.5
-	parrysfx.RollOffMaxDistance = 60
-	parrysfx.RollOffMinDistance = 10
-	parrysfx.RollOffMode = Enum.RollOffMode.Inverse
-	NewShield.CFrame = char.HumanoidRootPart.CFrame * CFrame.new(0, 5, 0)
-	WeldCon.Part0 = char.HumanoidRootPart
-	WeldCon.Part1 = NewShield
-	TweenService:Create(
-		NewShield,
-		TweenInfo.new(0.1, Enum.EasingStyle.Cubic, Enum.EasingDirection.InOut),
-		{ Transparency = 1, Color = Color3.fromRGB(255, 0, 0) }
-	):Play()
-	parrysfx:Play()
-	game.Debris:AddItem(parrysfx, 3)
+	local NewShield = module.PlayHyperArmorIndicator(char)
 
 	-- Read the weapon now. A weapon swap during the delay must not change the dash of a
 	-- swing that the old weapon started.
@@ -1387,6 +1455,7 @@ function module.RunE(plr, cfg, opts)
 	token.hyperArmored = hyperArmored
 	if hyperArmored then
 		char:SetAttribute("HyperArmor", true)
+		token.shield = module.PlayHyperArmorIndicator(char)
 	end
 
 	local stopWatch = StateHandler.WatchInterrupt(char, windupDelay + 0.6, function()
@@ -1401,12 +1470,19 @@ function module.RunE(plr, cfg, opts)
 		if hyperArmored then
 			char:SetAttribute("HyperArmor", nil)
 		end
+		if token.shield then
+			token.shield = nil
+		end
 		if activeAttacks[char] == token then
 			activeAttacks[char] = nil
 		end
 	end
 	local function abort()
 		StateHandler.RemoveStates(char, "Windup")
+		if token.shield then
+			token.shield:Destroy()
+			token.shield = nil
+		end
 		setTrail(char, cfg.trailBlade, false)
 		AnimationHandler.StopAnim(char, "ALL")
 		finish()

@@ -199,22 +199,7 @@ function module.ServerCheck(plr)
 					game.Debris:AddItem(sound, 3)
 					game.Debris:AddItem(effect, 0.3)
 
-					if targetChar.Torso then
-						for _, part in pairs(targetChar:GetChildren()) do
-							if
-								part:IsA("BasePart")
-								and part ~= targetHRP
-								and part.Name ~= "Head"
-								and part.Name ~= "Left Arm"
-							then
-								local oldTrans = part.Transparency
-								part.Transparency = 0.7
-								task.delay(0.3, function()
-									part.Transparency = oldTrans
-								end)
-							end
-						end
-					end
+					StateHandler.PlayDodgeGhost(targetChar)
 
 					continue
 				end
@@ -258,6 +243,13 @@ function module.ServerCheck(plr)
 				end
 
 				if StateHandler.GetState(targetChar, "Parrying") then
+					pcall(function()
+						Hitbox:Destroy()
+					end)
+					char:SetAttribute("HyperArmor", nil)
+					targetChar:SetAttribute("AutoParryUntil", workspace:GetServerTimeNow() + 0.3)
+					StateHandler.SetState(targetChar, "Parrying", true, 0.3)
+
 					ReplicateRemote:FireAllClients({
 						Type = "Combat",
 						Action = "M1",

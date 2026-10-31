@@ -114,6 +114,23 @@ else
 end
 
 local Hitbox = {} :: Types.Hitbox
+Hitbox.ActiveHitboxesByChar = setmetatable({}, { __mode = "k" })
+
+function Hitbox.CancelForCharacter(charModel: Model)
+	if not charModel then
+		return
+	end
+	local hitboxes = Hitbox.ActiveHitboxesByChar[charModel]
+	if hitboxes then
+		for hb in pairs(hitboxes) do
+			pcall(function()
+				hb:Stop()
+				hb:Destroy()
+			end)
+		end
+		Hitbox.ActiveHitboxesByChar[charModel] = nil
+	end
+end
 
 local HitboxCache = {} :: {Types.Hitbox}
 
@@ -275,10 +292,9 @@ end
 function Hitbox:ClearTaggedChars()
 	if self.Client then
 		HitboxRemote:FireClient(self.Client, "ClrTag", {_Tick = self.TickVal})
-	else
+	elseif self.TaggedChars then
 		table.clear(self.TaggedChars)
 	end
-
 end
 
 function Hitbox:Start()
@@ -598,6 +614,13 @@ function Hitbox:WeldTo(PartToWeldTo : BasePart, OffsetCFrame : CFrame?)
 	self.PartWeld = PartToWeldTo
 	self.PartWeldOffset = OffsetCFrame
 
+	local charModel = PartToWeldTo and (PartToWeldTo:IsA("Model") and PartToWeldTo or PartToWeldTo:FindFirstAncestorOfClass("Model"))
+	if charModel and charModel:FindFirstChild("Humanoid") then
+		self.OwnerChar = charModel
+		Hitbox.ActiveHitboxesByChar[charModel] = Hitbox.ActiveHitboxesByChar[charModel] or {}
+		Hitbox.ActiveHitboxesByChar[charModel][self] = true
+	end
+
 end
 
 function Hitbox:Unweld()
@@ -742,6 +765,18 @@ function Hitbox:_SiftThroughSendingCharsAndFire()
 	
 	if #self.SendingChars <= 0 then return end
 	
+	if self.OwnerChar then
+		local isInterrupted = (self.OwnerChar:GetAttribute("Stunned") or self.OwnerChar:GetAttribute("Parried"))
+			and not self.OwnerChar:GetAttribute("HyperArmor")
+		if isInterrupted then
+			pcall(function()
+				self:Stop()
+				self:Destroy()
+			end)
+			return
+		end
+	end
+
 	local shallowObjectTable = {}
 	
 	for i, Object : Model in pairs(self.SendingChars) do
@@ -825,6 +860,10 @@ function Hitbox:_GeneratePart()
 end
 
 function Hitbox:Destroy()
+
+	if self.OwnerChar and Hitbox.ActiveHitboxesByChar[self.OwnerChar] then
+		Hitbox.ActiveHitboxesByChar[self.OwnerChar][self] = nil
+	end
 
 	-- remove the hitbox from the cache
 	table.remove(HitboxCache, table.find(HitboxCache, self))

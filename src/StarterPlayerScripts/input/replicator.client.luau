@@ -14,6 +14,8 @@ local plr = game.Players.LocalPlayer
 local ParryCooldownClient = require(ReplicatedStorage.modules.ParryCooldownClient)
 -- Requiring the shaker here starts it, and its CameraShake listener, at join.
 local ClientCameraShake = require(ReplicatedStorage.modules.ClientCameraShake)
+local animationHndlr = require(ReplicatedStorage.modules.animationHandler)
+local WeaponConfig = require(ReplicatedStorage.modules.WeaponConfig)
 
 local loadedClientModules = {}
 
@@ -23,14 +25,41 @@ remote.OnClientEvent:Connect(function(data, ...)
 	local funcName = data.Func
 	local folderName
 
-	-- The server fires a Combat "Parry" with (attacker, parrier). If the local player is the
-	-- parrier, shorten their local cooldown, the same as ParryService.ResetParry.
+	-- The server fires a Combat "Parry" with (attacker, parrier). Re-do the parry animation,
+	-- sound, and FX on each parried hit (including auto-parry frames), and reset cooldown.
 	if actionType == "Combat" and funcName == "Parry" then
 		local parrier = select(2, ...)
-		if parrier == plr.Character and data.FolderName then
-			ParryCooldownClient.Reset(data.FolderName .. "_Block")
-			-- A short shake on the parrier's camera.
-			ClientCameraShake.Bump()
+		if parrier and parrier:IsA("Model") then
+			local tool = parrier:FindFirstChildOfClass("Tool")
+			local weaponName = (tool and tool.Name) or data.FolderName
+			local cfg = weaponName and WeaponConfig[weaponName]
+			local blk = cfg and cfg.client and cfg.client.block
+			if blk and blk.parryAnim then
+				animationHndlr.StopAnim(parrier, "Parrying")
+				animationHndlr.LoadAnim(parrier, "Parrying", blk.parryAnim, nil, false)
+			end
+
+			local sfx = ReplicatedStorage.assets.sounds:FindFirstChild("BlockStart")
+			if sfx then
+				if parrier == plr.Character then
+					sfx:Play()
+				else
+					local targetPart = parrier:FindFirstChild("Torso")
+						or parrier:FindFirstChild("HumanoidRootPart")
+					if targetPart then
+						local s3d = sfx:Clone()
+						s3d.Parent = targetPart
+						s3d:Play()
+						game:GetService("Debris"):AddItem(s3d, s3d.TimeLength + 1)
+					end
+				end
+			end
+
+			if parrier == plr.Character and data.FolderName then
+				ParryCooldownClient.Reset(data.FolderName .. "_Block")
+				-- A short shake on the parrier's camera.
+				ClientCameraShake.Bump()
+			end
 		end
 	end
 

@@ -9,7 +9,7 @@ local ParryService = {}
 
 -- Every parry press starts the full cooldown. A landed parry shortens it.
 local baseCooldown = 5
-local resetCooldown = 1
+local resetCooldown = 0.25
 
 -- The os.clock() time when each player may parry again.
 local nextParryTime = {}

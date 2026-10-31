@@ -10,7 +10,7 @@ local CooldownTracker = require(ReplicatedStorage.modules.CooldownTracker)
 local ParryCooldownClient = {}
 
 local BASE = 5
-local RESET = 1
+local RESET = 0.25
 
 -- One timer, because the local player has one character.
 local nextParryTime = 0

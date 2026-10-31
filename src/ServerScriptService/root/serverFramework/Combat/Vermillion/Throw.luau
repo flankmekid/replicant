@@ -186,21 +186,7 @@ function module.ServerCheck(plr)
 				game.Debris:AddItem(sound, 3)
 				game.Debris:AddItem(effect, 0.3)
 
-				if targetChar:FindFirstChild("Torso") then
-					for _, part in pairs(targetChar:GetChildren()) do
-						if
-							part:IsA("BasePart")
-							and part ~= targetHRP
-							and part.Name ~= "Head"
-							and part.Name ~= "Left Arm"
-						then
-							part.Transparency = 0.7
-							task.delay(0.3, function()
-								part.Transparency = 0
-							end)
-						end
-					end
-				end
+				StateHandler.PlayDodgeGhost(targetChar)
 
 				return
 			end

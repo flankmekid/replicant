@@ -50,6 +50,11 @@ function module.LoadAnim(
 		return
 	end
 
+	-- Attacks with hyperarmor must not have their animation flinched or cancelled by hit reactions.
+	if _type == "Hit" and char:GetAttribute("HyperArmor") then
+		return nil
+	end
+
 	local animator = getAnimator(char)
 	if not animator then
 		return
@@ -337,7 +342,21 @@ function module.StopAnim(char: Player, _type: string, animID: string)
 	end
 
 	if _type == "ALL" then
+		-- Attacks with hyperarmor must not have their animation cancelled if hit by anything.
+		local hasArmor = char:GetAttribute("HyperArmor")
 		for typeKey, anims in pairs(module.Anims[char]) do
+			if
+				hasArmor
+				and (
+					typeKey == "M1"
+					or typeKey == "M2"
+					or typeKey == "E"
+					or typeKey == "Skill"
+					or typeKey == "Attack"
+				)
+			then
+				continue
+			end
 			for id in pairs(anims) do
 				module.RemoveAnim(char, typeKey, id)
 			end
