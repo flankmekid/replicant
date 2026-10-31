@@ -180,18 +180,40 @@ end
 -- Checks if a ground position is obstructed by parts, inside an object, has insufficient
 -- headroom (e.g. under shrine slabs or overhangs), or sits on top of the shrine.
 local function isPositionObstructed(groundPos: Vector3, rift: Rift?): (boolean, BasePart?)
-	local overlapParams = OverlapParams.new()
-	overlapParams.FilterType = Enum.RaycastFilterType.Exclude
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
 	local excluded: { Instance } = { sitesFolder, aliveFolder }
 	local locations = Workspace:FindFirstChild("Locations")
 	if locations then
 		table.insert(excluded, locations)
 	end
-	overlapParams.FilterDescendantsInstances = excluded
+	rayParams.FilterDescendantsInstances = excluded
+	rayParams.RespectCanCollide = true
+
+	-- Solid footing check
+	local groundHit =
+		Workspace:Raycast(groundPos + Vector3.new(0, 2, 0), Vector3.new(0, -6, 0), rayParams)
+	if
+		not groundHit
+		or not groundHit.Instance
+		or not groundHit.Instance.CanCollide
+		or groundHit.Material == Enum.Material.Water
+	then
+		return true, nil
+	end
 
 	-- Overlap check: does a mob-sized bounding box intersect any collidable part?
+	-- Exclude the ground part the mob will stand on so walkable floor parts are not treated as obstructions.
+	local overlapParams = OverlapParams.new()
+	overlapParams.FilterType = Enum.RaycastFilterType.Exclude
+	local overlapExcluded: { Instance } = { sitesFolder, aliveFolder, groundHit.Instance }
+	if locations then
+		table.insert(overlapExcluded, locations)
+	end
+	overlapParams.FilterDescendantsInstances = overlapExcluded
+
 	local testCFrame = CFrame.new(groundPos + Vector3.new(0, 2.5, 0))
-	local testSize = Vector3.new(3.2, 4.4, 3.2)
+	local testSize = Vector3.new(3.0, 4.0, 3.0)
 	local parts = Workspace:GetPartBoundsInBox(testCFrame, testSize, overlapParams)
 	for _, part in ipairs(parts) do
 		if part:IsA("BasePart") and part.CanCollide then
@@ -200,11 +222,6 @@ local function isPositionObstructed(groundPos: Vector3, rift: Rift?): (boolean, 
 	end
 
 	-- Headroom check: is there a ceiling or part directly overhead (e.g. shrine bottom / plinth)?
-	local rayParams = RaycastParams.new()
-	rayParams.FilterType = Enum.RaycastFilterType.Exclude
-	rayParams.FilterDescendantsInstances = excluded
-	rayParams.RespectCanCollide = true
-
 	local ceilHit =
 		Workspace:Raycast(groundPos + Vector3.new(0, 0.5, 0), Vector3.new(0, 6.5, 0), rayParams)
 	if
@@ -223,79 +240,6 @@ local function isPositionObstructed(groundPos: Vector3, rift: Rift?): (boolean, 
 		if floorHit and floorHit.Instance and floorHit.Instance:IsDescendantOf(rift.fx) then
 			return true, floorHit.Instance
 		end
-	end
-
-	-- Solid footing check
-	local groundHit =
-		Workspace:Raycast(groundPos + Vector3.new(0, 2, 0), Vector3.new(0, -6, 0), rayParams)
-	if
-		not groundHit
-		or not groundHit.Instance
-		or not groundHit.Instance.CanCollide
-		or groundHit.Material == Enum.Material.Water
-	then
-		return true, nil
-	end
-
-	return false, nil
-end
-
--- Checks if a spawned mob is currently inside a collidable part or trapped under geometry.
-local function isMobInsidePart(mob: any): (boolean, BasePart?)
-	local model = mob and mob.Model
-	if not model or not model.Parent then
-		return false, nil
-	end
-	local root = model.PrimaryPart
-		or model:FindFirstChild("HumanoidRootPart")
-		or model:FindFirstChild("Torso")
-	if not root or not root:IsA("BasePart") then
-		return false, nil
-	end
-
-	local overlapParams = OverlapParams.new()
-	overlapParams.FilterType = Enum.RaycastFilterType.Exclude
-	local excluded: { Instance } = { model, sitesFolder, aliveFolder }
-	local locations = Workspace:FindFirstChild("Locations")
-	if locations then
-		table.insert(excluded, locations)
-	end
-	overlapParams.FilterDescendantsInstances = excluded
-
-	-- Check 1: Root part penetration with any collidable world geometry
-	local rootParts = Workspace:GetPartsInPart(root, overlapParams)
-	for _, part in ipairs(rootParts) do
-		if part:IsA("BasePart") and part.CanCollide and not part:IsDescendantOf(model) then
-			return true, part
-		end
-	end
-
-	-- Check 2: Mob model bounding box penetration (shrunk slightly to ignore floor contact)
-	local cf, size = model:GetBoundingBox()
-	local checkSize =
-		Vector3.new(math.max(1, size.X - 0.4), math.max(1, size.Y - 0.6), math.max(1, size.Z - 0.4))
-	local boxParts = Workspace:GetPartBoundsInBox(cf, checkSize, overlapParams)
-	for _, part in ipairs(boxParts) do
-		if part:IsA("BasePart") and part.CanCollide and not part:IsDescendantOf(model) then
-			return true, part
-		end
-	end
-
-	-- Check 3: Headroom directly above root part
-	local rayParams = RaycastParams.new()
-	rayParams.FilterType = Enum.RaycastFilterType.Exclude
-	rayParams.FilterDescendantsInstances = excluded
-	rayParams.RespectCanCollide = true
-
-	local headHit = Workspace:Raycast(root.Position, Vector3.new(0, 4.5, 0), rayParams)
-	if
-		headHit
-		and headHit.Instance
-		and headHit.Instance:IsA("BasePart")
-		and headHit.Instance.CanCollide
-		and not headHit.Instance:IsDescendantOf(model)
-	then
-		return true, headHit.Instance
 	end
 
 	return false, nil
@@ -351,54 +295,6 @@ local function findUnobstructedSpawn(rift: Rift, preferredAngle: number?): CFram
 	return CFrame.new(fallbackGround + Vector3.new(0, 3, 0))
 end
 
--- Moves an obstructed mob to a new unobstructed spawn position.
-local function relocateMob(mob: any, targetCFrame: CFrame)
-	if not mob or not mob.Model or not mob.Model.Parent then
-		return
-	end
-	local model = mob.Model
-	model:PivotTo(targetCFrame)
-	mob.SpawnCFrame = targetCFrame
-
-	local primary = model.PrimaryPart
-	if primary then
-		local gyro = primary:FindFirstChild("MobGyro")
-		if gyro and gyro:IsA("BodyGyro") then
-			gyro.CFrame = targetCFrame
-		end
-	end
-
-	local hum = model:FindFirstChildOfClass("Humanoid")
-	if hum then
-		hum:ChangeState(Enum.HumanoidStateType.GettingUp)
-	end
-end
-
--- Periodic check during rift combat phases to ensure no mobs are trapped inside parts or under the arena.
-local function checkAndRelocateObstructedMobs(rift: Rift)
-	for _, entry in ipairs(rift.mobs) do
-		local mob = entry.mob
-		if mob and not mob.Dead and mob.Model and mob.Model.Parent then
-			local root = mob.Model.PrimaryPart or mob.Model:FindFirstChild("HumanoidRootPart")
-			local isFallen = root and (root.Position.Y < rift.ground.Y - 35)
-			local insidePart, partHit = isMobInsidePart(mob)
-			if isFallen or insidePart then
-				if insidePart then
-					warn(
-						`[VoidRiftServer] Mob {mob.Name or "Mob"} obstructed inside {partHit and partHit.Name or "part"}, relocating...`
-					)
-				elseif isFallen then
-					warn(
-						`[VoidRiftServer] Mob {mob.Name or "Mob"} fell below rift arena, relocating...`
-					)
-				end
-				local safeCFrame = findUnobstructedSpawn(rift)
-				relocateMob(mob, safeCFrame)
-			end
-		end
-	end
-end
-
 local function spawnVoidtouched(rift: Rift, mobName: string, isBoss: boolean)
 	local spawnCFrame = findUnobstructedSpawn(rift)
 
@@ -410,15 +306,6 @@ local function spawnVoidtouched(rift: Rift, mobName: string, isBoss: boolean)
 		return nil
 	end
 
-	-- Verify the spawned enemy is not inside a part; if obstructed, relocate it
-	local insidePart, partHit = isMobInsidePart(mob)
-	if insidePart then
-		warn(
-			`[VoidRiftServer] {mobName} spawned inside {partHit and partHit.Name or "part"}. Relocating to unobstructed position...`
-		)
-		local safeCFrame = findUnobstructedSpawn(rift)
-		relocateMob(mob, safeCFrame)
-	end
 	-- A rift mob never comes back, and drops no Liturgy: a cleared wave would leave a
 	-- heap of pickups. The shards are the reward.
 	mob.Respawn = nil
@@ -448,7 +335,18 @@ end
 local function livingMobs(rift: Rift): number
 	local count = 0
 	for _, entry in ipairs(rift.mobs) do
-		if not entry.mob.Dead then
+		local mob = entry.mob
+		local model = mob and mob.Model
+		local hum = model and model:FindFirstChildOfClass("Humanoid")
+		if
+			mob
+			and not mob.Dead
+			and model
+			and model.Parent
+			and model:IsDescendantOf(Workspace)
+			and hum
+			and hum.Health > 0
+		then
 			count += 1
 		end
 	end
@@ -768,7 +666,6 @@ local function waitFor(rift: Rift, timeout: number, done: () -> boolean): boolea
 		if os.clock() - started > timeout or isAbandoned(rift) then
 			return false
 		end
-		checkAndRelocateObstructedMobs(rift)
 		task.wait(tickRate)
 	end
 	return true

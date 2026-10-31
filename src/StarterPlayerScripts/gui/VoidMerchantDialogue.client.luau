@@ -36,6 +36,17 @@ local function layer(lines, replies, exec)
 end
 
 local function openWares()
+	local skin = dialogueGui:FindFirstChild("Skins") and dialogueGui.Skins:FindFirstChild("Dark2")
+	if skin then
+		skin.Visible = false
+	end
+	for _, name in ipairs({ "CinematicBarTop", "CinematicBarBottom" }) do
+		local bar = dialogueGui:FindFirstChild(name)
+		if bar and bar:IsA("GuiObject") then
+			bar.Visible = false
+			bar:Destroy()
+		end
+	end
 	localShop:Fire("Open", "Merchant")
 end
 
@@ -50,25 +61,32 @@ local function questDialogue()
 	return {
 		Layer1 = layer({ "You're not here to browse. I can see it on you." }, {
 			reply1 = { ReplyText = "Who sells you the shards?", ReplyLayer = "Layer_Answer" },
+			reply2 = { ReplyText = "Show me your wares." },
+			_goodbye = { ReplyText = "I'll take my leave." },
+		}, {
+			Open = { Function = openWares, ExecTime = "Before", ExecContent = "reply2" },
 		}),
 		Layer_Answer = layer({
 			"Walkers in grey bring them down from the hills. They bleed for the glass, I pay in coin, and nobody asks questions. Good business.",
 			"Their Hierophant asked me when the moon would be full over the Azim. I told her. What people do beneath that light isn't my concern, as long as their coin spends.",
 		}, {
-			reply1 = { ReplyText = "Show me your wares anyway.", ReplyLayer = "Layer_Wares" },
+			reply1 = { ReplyText = "Show me your wares anyway." },
 			_goodbye = { ReplyText = "That is all I needed." },
+		}, {
+			Open = { Function = openWares, ExecTime = "Before", ExecContent = "reply1" },
 		}),
 		Layer_Wares = layer({ "Look, then. Touch nothing unless you can pay for it." }, {
 			_goodbye = { ReplyText = "..." },
 		}, {
-			Open = { Function = openWares, ExecTime = "Before", ExecContent = "_goodbye" },
+			onEnter = { Function = openWares, ExecTime = "Before", ExecContent = 1 },
+			onGoodbye = { Function = openWares, ExecTime = "Before", ExecContent = "_goodbye" },
 		}),
 	}
 end
 
 local function tradeDialogue()
 	local replies = {
-		reply1 = { ReplyText = "Show me your wares.", ReplyLayer = "Layer_Wares" },
+		reply1 = { ReplyText = "Show me your wares." },
 		reply2 = { ReplyText = "Who are you?", ReplyLayer = "Layer_Who" },
 		_goodbye = { ReplyText = "Not tonight." },
 	}
@@ -76,21 +94,26 @@ local function tradeDialogue()
 		Layer_Wares = layer({ "Look, then. Touch nothing unless you can pay for it." }, {
 			_goodbye = { ReplyText = "..." },
 		}, {
-			Open = { Function = openWares, ExecTime = "Before", ExecContent = "_goodbye" },
+			onEnter = { Function = openWares, ExecTime = "Before", ExecContent = 1 },
+			onGoodbye = { Function = openWares, ExecTime = "Before", ExecContent = "_goodbye" },
 		}),
 		Layer_Who = layer({
 			"Just a merchant who buys whatever spills out of the rifts, and passes it to folks with more ambition than sense.",
 			"The camps pack up before sunrise. I stay put. The night always brings someone with shards.",
 		}, {
-			reply1 = { ReplyText = "Show me your wares.", ReplyLayer = "Layer_Wares" },
+			reply1 = { ReplyText = "Show me your wares." },
 			_goodbye = { ReplyText = "I see." },
+		}, {
+			Open = { Function = openWares, ExecTime = "Before", ExecContent = "reply1" },
 		}),
 		Layer_Caelis = layer({
 			"...Then my best customer is gone.",
 			"The rifts will quiet down for a spell. Less noise out there, I suppose... and fewer treasures for my shelves.",
 		}, {
-			reply1 = { ReplyText = "Show me what you have left.", ReplyLayer = "Layer_Wares" },
+			reply1 = { ReplyText = "Show me what you have left." },
 			_goodbye = { ReplyText = "I suppose." },
+		}, {
+			Open = { Function = openWares, ExecTime = "Before", ExecContent = "reply1" },
 		}),
 	}
 	if storyDone() then
@@ -98,7 +121,10 @@ local function tradeDialogue()
 	end
 	layers.Layer1 = layer(
 		{ "Looking to trade some shards, traveller? Or just warming your hands at my lamp?" },
-		replies
+		replies,
+		{
+			Open = { Function = openWares, ExecTime = "Before", ExecContent = "reply1" },
+		}
 	)
 	return layers
 end

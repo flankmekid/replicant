@@ -47,6 +47,16 @@ LoreConfig.Entries = {
 			"WE RAISED THESE STONES SO THE ROADS WOULD NOT FORGET US.",
 		},
 	},
+	spire_first_circuit = {
+		Title = "The Awakening of Circuits",
+		Region = "The Spires",
+		Kind = "Tablet",
+		Position = Vector3.new(-125, 153, 630),
+		Text = {
+			"BEFORE THE SPIRES, MAN BORE DORMANT VEINS. WHEN THE FIRST PILLAR SANG, THOSE HIDDEN RIVERS IGNITED WITH COLD LIGHT.",
+			"ILLYRIA PRAISED THE SPARK AS MAGIC, BLIND TO THE SOURCE: EVERY SPELL SIPHONED A BLACK OCEAN SLEEPING BENEATH THE BEDROCK.",
+		},
+	},
 	spire_ashenmere = {
 		Title = "Inscription at Ashenmere",
 		Region = "The Spires",
@@ -90,6 +100,16 @@ LoreConfig.Entries = {
 	},
 
 	-- The Order.
+	order_hadrien_oath = {
+		Title = "Oath of the Illyrian Wardens",
+		Region = "The Order",
+		Kind = "Tablet",
+		Position = Vector3.new(-1648, 106, -88),
+		Text = {
+			"WE STAND WATCH OVER THE HIGH ROAD SO ILLYRIA SLEEPS UNHARMED.",
+			"IF THE RELIEF COLUMN DOES NOT REACH US BEFORE NIGHTFALL, BAR THE GATES AND DIE IN THE ARMOR YOU WERE GIVEN.",
+		},
+	},
 	order_orders = {
 		Title = "Last Orders of the Garrison",
 		Region = "The Order",
@@ -198,6 +218,16 @@ LoreConfig.Entries = {
 	},
 
 	-- The Void.
+	chasm_bedrock_tablet = {
+		Title = "The Deep Silver Vein",
+		Region = "The Void",
+		Kind = "Tablet",
+		Position = Vector3.new(-845, 11, 200),
+		Text = {
+			"SEVENTY FATHOMS DOWN, CHILL BEDROCK FRACTURED INTO WHISPERING BLACK LIQUID.",
+			"BY MORNING, HALF THE MINERS WERE WALKING WITH BLANK FACES AND EMPTY EYES.",
+		},
+	},
 	chasm_echo = {
 		Title = "Echo in the Chasm",
 		Region = "The Void",
@@ -229,6 +259,16 @@ LoreConfig.Entries = {
 	},
 
 	-- The Voidwalkers. The abandoned camp east of Redmore.
+	vw_corrupted_scroll = {
+		Title = "Scripture of the Apostles",
+		Region = "The Voidwalkers",
+		Kind = "Journal",
+		Position = Vector3.new(2802, 147, -3260),
+		Text = {
+			"'BLESSED BE THE TWELVE APOSTLES OF RUIN WHO DRANK THE VOID AND BECAME ARCHONS OF THE DEEP.'",
+			"Beneath the translation, Sidurgu's handwriting cuts across the page: 'Rotten ink. They were torn apart and scattered into bottomless dark. Ignore her.'",
+		},
+	},
 	vw_orders = {
 		Title = "The Hierophant's Orders",
 		Region = "The Voidwalkers",

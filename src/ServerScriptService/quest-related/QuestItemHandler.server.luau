@@ -76,10 +76,7 @@ local itemHandlers = {
 			inv:AddItem("Primal Offering", 1)
 		end
 
-		local step = QuestManager.GetStep(player, "Lineage_Maw")
-		if step ~= nil and step <= 2 then
-			QuestManager.Signal(player, "EnemyDrop:PrimalOffering")
-		end
+		QuestManager.SyncMawQuest(player)
 	end,
 }
 

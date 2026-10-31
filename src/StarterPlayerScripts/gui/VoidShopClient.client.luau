@@ -10,6 +10,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local VoidShardConfig = require(ReplicatedStorage.modules.VoidShardConfig)
@@ -35,13 +36,13 @@ local C = {
 
 local titles = { Spire = "The Void", Merchant = "Void Merchant" }
 -- The merchant window closes when the player walks this far from the merchant.
-local merchantLeaveRange = 20
+local merchantLeaveRange = 25
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "VoidShopGui"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
-gui.DisplayOrder = 6
+gui.DisplayOrder = 20
 gui.Parent = playerGui
 
 local window = Instance.new("Frame")
@@ -271,7 +272,10 @@ end
 local function open(shop: string)
 	openShop = shop
 	titleLabel.Text = titles[shop] or "Void"
-	setStatus("", C.muted)
+	setStatus(
+		if shop == "Merchant" then "Look, then. Touch nothing unless you can pay for it." else "",
+		C.muted
+	)
 	if shop == "Spire" then
 		-- Beside the rest menu, where its other panels open.
 		window.AnchorPoint = Vector2.new(0, 0.5)
@@ -298,6 +302,19 @@ end
 
 closeButton.MouseButton1Click:Connect(close)
 
+UserInputService.InputBegan:Connect(function(input, processed)
+	if
+		(input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.Backspace)
+		and openShop ~= nil
+	then
+		close()
+		return
+	end
+	if processed then
+		return
+	end
+end)
+
 localShop.Event:Connect(function(action: string, shop: string)
 	if action == "Open" then
 		open(shop)
@@ -316,8 +333,14 @@ end)
 
 -- The balance follows every gain and every buy.
 task.spawn(function()
-	local stats = player:WaitForChild("PlayerStats")
-	local value = stats:WaitForChild("Ichor") :: IntValue
+	local stats = player:WaitForChild("PlayerStats", 30)
+	if not stats then
+		return
+	end
+	local value = stats:WaitForChild("Ichor", 10) :: IntValue?
+	if not value then
+		return
+	end
 	value.Changed:Connect(function()
 		if openShop then
 			rebuild()
@@ -325,22 +348,45 @@ task.spawn(function()
 	end)
 end)
 
+local function getRootPart(inst: Instance?): BasePart?
+	if not inst then
+		return nil
+	end
+	if inst:IsA("Model") and inst.PrimaryPart then
+		return inst.PrimaryPart
+	end
+	local hrp = inst:FindFirstChild("HumanoidRootPart")
+	if hrp and hrp:IsA("BasePart") then
+		return hrp
+	end
+	local torso = inst:FindFirstChild("Torso")
+	if torso and torso:IsA("BasePart") then
+		return torso
+	end
+	return nil
+end
+
+local function findMerchantModel(): Model?
+	local m = Workspace:FindFirstChild("Void Merchant")
+	if m and m:IsA("Model") then
+		return m
+	end
+	return Workspace:FindFirstChild("Void Merchant", true) :: Model?
+end
+
 -- Walking away from the merchant closes the window.
 task.spawn(function()
 	while true do
 		task.wait(0.5)
 		if openShop == "Merchant" then
-			local merchant = Workspace:FindFirstChild("Void Merchant")
-			local merchantRoot = merchant and merchant:FindFirstChild("HumanoidRootPart")
+			local merchantModel = findMerchantModel()
+			local merchantRoot = getRootPart(merchantModel)
 			local character = player.Character
-			local root = character and character:FindFirstChild("HumanoidRootPart")
-			if
-				not merchantRoot
-				or not root
-				or ((root :: BasePart).Position - (merchantRoot :: BasePart).Position).Magnitude
-					> merchantLeaveRange
-			then
-				close()
+			local playerRoot = getRootPart(character)
+			if playerRoot and merchantRoot then
+				if (playerRoot.Position - merchantRoot.Position).Magnitude > merchantLeaveRange then
+					close()
+				end
 			end
 		end
 	end

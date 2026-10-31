@@ -91,22 +91,27 @@ closeButton.MouseButton1Click:Connect(function()
 end)
 
 -- The trigger shows the prompt once per session.
-local triggers = workspace:WaitForChild("triggers")
-local trigger = triggers:WaitForChild("tutorialControlTrigger")
+task.spawn(function()
+	local triggers = workspace:WaitForChild("triggers", 10)
+	local trigger = triggers and triggers:WaitForChild("tutorialControlTrigger", 10)
+	if not trigger then
+		return
+	end
 
-local fired = false
-trigger.Touched:Connect(function(hit)
-	if fired then
-		return
-	end
-	local character = player.Character
-	if not character then
-		return
-	end
-	if not hit:IsDescendantOf(character) then
-		return
-	end
-	fired = true
-	showPrompt()
-	trigger:Destroy()
+	local fired = false
+	trigger.Touched:Connect(function(hit)
+		if fired then
+			return
+		end
+		local character = player.Character
+		if not character then
+			return
+		end
+		if not hit:IsDescendantOf(character) then
+			return
+		end
+		fired = true
+		showPrompt()
+		trigger:Destroy()
+	end)
 end)

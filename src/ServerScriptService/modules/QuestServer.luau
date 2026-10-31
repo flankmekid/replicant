@@ -15,6 +15,7 @@ local SkillConfig = require(ReplicatedStorage.modules.SkillConfig)
 local IchorDrops = require(ServerScriptService.modules.IchorDrops)
 local LoreService = require(ServerScriptService.modules.LoreService)
 local WorldEvents = require(ServerScriptService.modules.WorldEvents)
+local InventoryManager = require(ServerScriptService.modules.inventoryManager)
 
 local QuestManager = {}
 
@@ -125,12 +126,18 @@ function QuestManager.AssignQuest(player, questId)
 		return
 	end
 
-	DataManager.SetActiveQuest(player, questId)
+	local initialProgress = 0
+	if questId == "Lineage_Maw" then
+		local count = QuestManager.GetPrimalOfferingCount(player)
+		initialProgress = math.clamp(count, 0, 3)
+	end
 
-	QuestUpdateRemote:FireClient(player, "New", buildPayload(questId, 0))
+	DataManager.SetActiveQuest(player, questId, initialProgress)
+
+	QuestUpdateRemote:FireClient(player, "New", buildPayload(questId, initialProgress))
 
 	if DataManager.GetTrackedQuest(player) == questId then
-		QuestUpdateRemote:FireClient(player, "Tracked", buildPayload(questId, 0))
+		QuestUpdateRemote:FireClient(player, "Tracked", buildPayload(questId, initialProgress))
 	end
 
 	if questDef.ClassQuest then
@@ -179,6 +186,68 @@ function QuestManager.IncrementProgress(player, questId, amount)
 			Max = questDef.MaxProgress,
 		})
 	end
+end
+
+-- QuestManager.SetProgress() - set the absolute progress of an active quest
+-- @player: the player
+-- @questId: the quest ID
+-- @progress: target progress number
+--
+-- Clamps to [0, MaxProgress]. Completes the quest when progress reaches MaxProgress.
+--
+-- Return: the new progress.
+function QuestManager.SetProgress(player, questId, progress)
+	local questDef = QuestConfig.Quests[questId]
+	if not questDef then
+		return 0
+	end
+	if not DataManager.IsQuestActive(player, questId) then
+		return 0
+	end
+
+	local clampedProgress = math.clamp(progress, 0, questDef.MaxProgress)
+	DataManager.SetQuestProgress(player, questId, clampedProgress)
+
+	if clampedProgress >= questDef.MaxProgress then
+		QuestManager.CompleteQuest(player, questId)
+	else
+		QuestUpdateRemote:FireClient(player, "Update", {
+			Id = questId,
+			Progress = clampedProgress,
+			Max = questDef.MaxProgress,
+		})
+		sendTracked(player)
+	end
+	return clampedProgress
+end
+
+-- QuestManager.GetPrimalOfferingCount() - count total copies of Primal Offering owned by player
+function QuestManager.GetPrimalOfferingCount(player)
+	local inv = InventoryManager.GetInventory(player)
+	if inv then
+		return inv:CountItem("Primal Offering")
+	end
+	return DataManager.GetItemCount(player, "Primal Offering")
+end
+
+-- QuestManager.SyncMawQuest() - sync Lineage_Maw quest step with Primal Offering inventory count
+-- If player has 3+ offerings, sets step to 3 (altar step).
+--
+-- Return: the synced progress (or total offerings if quest is not active).
+function QuestManager.SyncMawQuest(player)
+	local count = QuestManager.GetPrimalOfferingCount(player)
+	if not DataManager.IsQuestActive(player, "Lineage_Maw") then
+		return count
+	end
+
+	local targetProgress = math.clamp(count, 0, 3)
+	local currentProgress = QuestManager.GetStep(player, "Lineage_Maw")
+
+	if currentProgress ~= nil and currentProgress ~= targetProgress and currentProgress < 4 then
+		QuestManager.SetProgress(player, "Lineage_Maw", targetProgress)
+	end
+
+	return targetProgress
 end
 
 -- The weapon that a quest's XPReward goes to: the one in hand, or else the one in the
@@ -609,9 +678,45 @@ function QuestManager.ReconcileClassQuests(player, family)
 				table.insert(questData.Completed, questId)
 			else
 				QuestManager.AssignQuest(player, questId)
+				QuestManager.ReconcileSidurgu(player)
 				return
 			end
 		end
+	end
+
+	QuestManager.ReconcileSidurgu(player)
+end
+
+-- QuestManager.ReconcileSidurgu() - assign SeekSidurgu if any weapon reaches Level 10
+-- @player: the player
+--
+-- Directs travellers to Sidurgu in the Chasm once they reach level 10 so they don't miss
+-- the Spire fast travel and Void story.
+function QuestManager.ReconcileSidurgu(player)
+	local questData = DataManager.GetQuestData(player)
+	if not questData then
+		return
+	end
+
+	if
+		table.find(questData.Completed, "SeekSidurgu")
+		or table.find(questData.Completed, "SidurguErrand")
+		or DataManager.IsQuestActive(player, "SeekSidurgu")
+		or DataManager.IsQuestActive(player, "SidurguErrand")
+	then
+		return
+	end
+
+	local hasLevel10 = false
+	for _, family in pairs(SkillConfig.WeaponFamily) do
+		if DataManager.GetWeaponLevel(player, family) >= 10 then
+			hasLevel10 = true
+			break
+		end
+	end
+
+	if hasLevel10 then
+		QuestManager.AssignQuest(player, "SeekSidurgu")
 	end
 end
 
@@ -631,6 +736,7 @@ function QuestManager.ReconcileAllClassQuests(player)
 	end
 
 	QuestManager.ReconcileHybrids(player)
+	QuestManager.ReconcileSidurgu(player)
 end
 
 -- QuestManager.ReconcileHybrids() - unlock the hybrid skills a player has earned
@@ -704,6 +810,9 @@ function QuestManager.RestoreSession(player)
 			DataManager.ClearActiveQuest(player, id, false)
 		end
 	end
+
+	-- Sync Lineage_Maw if active
+	QuestManager.SyncMawQuest(player)
 
 	-- Reconcile before building the list, so a recovered checkpoint is in it.
 	QuestManager.ReconcileAllClassQuests(player)

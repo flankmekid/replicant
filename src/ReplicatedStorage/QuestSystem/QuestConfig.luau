@@ -139,6 +139,20 @@ QuestConfig.Quests = {
 		Repeatable = true,
 	},
 
+	["SeekSidurgu"] = {
+		Title = "The Chasm Watcher",
+		Description = "An ex-Voidwalker named Sidurgu camps along a ledge deep within the Chasm. Seek him out to discover how to bind the Spires to your travel.",
+		Type = "Main",
+		MaxProgress = 1,
+		LiturgyReward = 250,
+		TargetPartName = "SidurguMarker",
+		Repeatable = false,
+		TurnIn = { "DialoguePrompts", "Sidurgu" },
+		Steps = {
+			[0] = "Find Sidurgu on the ledge deep within the Chasm.",
+		},
+	},
+
 	["SidurguErrand"] = {
 		Giver = { "DialoguePrompts", "Sidurgu" },
 		TurnIn = { "DialoguePrompts", "Sidurgu" },
@@ -924,9 +938,6 @@ QuestConfig.Quests = {
 			[3] = "Seek out the ancient altar above the western ruins and call THE PRIMAL MAW.",
 		},
 		StepEvents = {
-			[0] = "EnemyDrop:PrimalOffering",
-			[1] = "EnemyDrop:PrimalOffering",
-			[2] = "EnemyDrop:PrimalOffering",
 			[3] = "PrimalMaw",
 		},
 		StepTargets = {

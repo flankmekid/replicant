@@ -55,6 +55,9 @@ local function playerRace(player)
 end
 
 local function questState(questData, player, questId)
+	if questId == "Lineage_Maw" then
+		QuestManager.SyncMawQuest(player)
+	end
 	local entry = DataManager.GetActiveQuestEntry(player, questId)
 	-- Seconds until a daily quest can be taken again, or 0.
 	local readyAt = questData.Cooldowns[questId]
@@ -65,6 +68,7 @@ local function questState(questData, player, questId)
 		cooldown = if type(readyAt) == "number" then math.max(0, readyAt - os.time()) else 0,
 		hasLevel25 = hasLevel25Weapon(player),
 		race = playerRace(player),
+		primalOfferings = QuestManager.GetPrimalOfferingCount(player),
 	}
 end
 

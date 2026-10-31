@@ -32,7 +32,7 @@ local openShopRemote = shopFolder:WaitForChild("OpenShop") :: RemoteEvent
 local consumableTag = "VoidConsumable"
 local merchantMarkerId = "VoidMerchant"
 local maxStack = 20
-local merchantRange = 16
+local merchantRange = 25
 local maxWeaponLevel = 25
 -- The Mastery Tome passes this to AddWeaponXP, which gives ten XP per point.
 local tomeXP = 100
@@ -254,8 +254,17 @@ local function isAtShop(player: Player, shop: string): boolean
 	if shop == "Spire" then
 		return character:GetAttribute("Resting") == true
 	end
-	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	local merchantRoot = merchant and merchant:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local root = (
+		character.PrimaryPart
+		or character:FindFirstChild("HumanoidRootPart")
+		or character:FindFirstChild("Torso")
+	) :: BasePart?
+	local merchantRoot = merchant
+		and (
+			merchant.PrimaryPart
+			or merchant:FindFirstChild("HumanoidRootPart")
+			or merchant:FindFirstChild("Torso")
+		) :: BasePart?
 	return root ~= nil
 		and merchantRoot ~= nil
 		and (root.Position - merchantRoot.Position).Magnitude <= merchantRange
@@ -391,6 +400,12 @@ local function spawnMerchant()
 		table.insert(spots, lastSpot)
 	end
 	if #spots == 0 then
+		local singleSpot = Workspace:FindFirstChild("VoidMerchantSpot")
+		if singleSpot and singleSpot:IsA("BasePart") then
+			table.insert(spots, singleSpot)
+		end
+	end
+	if #spots == 0 then
 		warn("[VoidShopServer] workspace.VoidMerchantSpots has no spots, so no Void Merchant.")
 		return
 	end
@@ -469,21 +484,31 @@ end
 -- Builds a camp at every spot once. The lanterns burn only at night.
 local function buildCamps()
 	local spotsFolder = Workspace:FindFirstChild("VoidMerchantSpots")
-	if not spotsFolder then
+	local spotList: { BasePart } = {}
+	if spotsFolder then
+		for _, spot in ipairs(spotsFolder:GetChildren()) do
+			if spot:IsA("BasePart") then
+				table.insert(spotList, spot)
+			end
+		end
+	end
+	local singleSpot = Workspace:FindFirstChild("VoidMerchantSpot")
+	if singleSpot and singleSpot:IsA("BasePart") and not table.find(spotList, singleSpot) then
+		table.insert(spotList, singleSpot)
+	end
+	if #spotList == 0 then
 		return
 	end
 	local camps = Instance.new("Folder")
 	camps.Name = "VoidCamps"
-	for _, spot in ipairs(spotsFolder:GetChildren()) do
-		if spot:IsA("BasePart") then
-			local camp = VoidVisuals.BuildCamp(spot.CFrame)
-			camp.Name = "VoidCamp_" .. spot.Name
-			local light = camp:FindFirstChild("CampLight", true)
-			if light and light:IsA("PointLight") then
-				table.insert(campLights, light)
-			end
-			camp.Parent = camps
+	for _, spot in ipairs(spotList) do
+		local camp = VoidVisuals.BuildCamp(spot.CFrame)
+		camp.Name = "VoidCamp_" .. spot.Name
+		local light = camp:FindFirstChild("CampLight", true)
+		if light and light:IsA("PointLight") then
+			table.insert(campLights, light)
 		end
+		camp.Parent = camps
 	end
 	camps.Parent = Workspace
 end

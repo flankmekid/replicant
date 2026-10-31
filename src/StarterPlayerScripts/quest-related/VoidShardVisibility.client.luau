@@ -5,7 +5,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
 
 local player = Players.LocalPlayer
 local QuestUpdate = ReplicatedStorage.QuestSystem:WaitForChild("QuestUpdate")
@@ -15,36 +15,81 @@ local PickupRemote = ReplicatedStorage:WaitForChild("remotes"):WaitForChild("Sha
 local questId = "SidurguErrand"
 local shardPartName = "VoidStoneShard"
 
-local shardPart = workspace:WaitForChild(shardPartName, 10)
-if not shardPart then
-	warn(`[VoidShardVisibility] Part {shardPartName} not found in Workspace.`)
-	return
+local shouldBeVisible = false
+local currentPrompt: ProximityPrompt? = nil
+local currentPromptConn: RBXScriptConnection? = nil
+
+local function getShardPart(): BasePart?
+	local p = Workspace:FindFirstChild(shardPartName, true)
+	if p and p:IsA("BasePart") then
+		return p
+	end
+	return nil
 end
 
-local prompt = shardPart:FindFirstChildWhichIsA("ProximityPrompt")
-if not prompt then
-	prompt = Instance.new("ProximityPrompt")
-	prompt.ObjectText = "Void-stone Shard"
-	prompt.ActionText = "Take"
-	prompt.KeyboardKeyCode = Enum.KeyCode.E
-	prompt.MaxActivationDistance = 6
-	prompt.RequiresLineOfSight = false
-	prompt.Parent = shardPart
-end
-
-local glowLoop = nil
-
-local function setVisible(visible)
-	if visible then
+local function applyVisibilityToPart(shardPart: BasePart)
+	if shouldBeVisible then
 		shardPart.Transparency = 0
-		shardPart.DarkFlame.Enabled = true
-		shardPart.Dark.Enabled = true
-		prompt.Enabled = true
+		local df = shardPart:FindFirstChild("DarkFlame")
+		if df and df:IsA("ParticleEmitter") then
+			df.Enabled = true
+		end
+		local dark = shardPart:FindFirstChild("Dark")
+		if dark and dark:IsA("ParticleEmitter") then
+			dark.Enabled = true
+		end
+		if currentPrompt then
+			currentPrompt.Enabled = true
+		end
 	else
 		shardPart.Transparency = 1
-		shardPart.DarkFlame.Enabled = false
-		shardPart.Dark.Enabled = false
-		prompt.Enabled = false
+		local df = shardPart:FindFirstChild("DarkFlame")
+		if df and df:IsA("ParticleEmitter") then
+			df.Enabled = false
+		end
+		local dark = shardPart:FindFirstChild("Dark")
+		if dark and dark:IsA("ParticleEmitter") then
+			dark.Enabled = false
+		end
+		if currentPrompt then
+			currentPrompt.Enabled = false
+		end
+	end
+end
+
+local function setupShard(shardPart: BasePart)
+	local prompt = shardPart:FindFirstChildWhichIsA("ProximityPrompt")
+	if not prompt then
+		prompt = Instance.new("ProximityPrompt")
+		prompt.ObjectText = "Void-stone Shard"
+		prompt.ActionText = "Take"
+		prompt.KeyboardKeyCode = Enum.KeyCode.E
+		prompt.MaxActivationDistance = 6
+		prompt.RequiresLineOfSight = false
+		prompt.Parent = shardPart
+	end
+
+	currentPrompt = prompt
+
+	if currentPromptConn then
+		currentPromptConn:Disconnect()
+		currentPromptConn = nil
+	end
+
+	currentPromptConn = prompt.Triggered:Connect(function()
+		shouldBeVisible = false
+		applyVisibilityToPart(shardPart)
+		PickupRemote:FireServer(questId)
+	end)
+
+	applyVisibilityToPart(shardPart)
+end
+
+local function setVisible(visible: boolean)
+	shouldBeVisible = visible
+	local part = getShardPart()
+	if part then
+		applyVisibilityToPart(part)
 	end
 end
 
@@ -58,9 +103,16 @@ local function checkState()
 	setVisible(state.active and state.progress == 0)
 end
 
-prompt.Triggered:Connect(function()
-	setVisible(false)
-	PickupRemote:FireServer(questId)
+-- Check if shard is already loaded or streams in later
+local initPart = getShardPart()
+if initPart then
+	setupShard(initPart)
+end
+
+Workspace.DescendantAdded:Connect(function(desc)
+	if desc.Name == shardPartName and desc:IsA("BasePart") then
+		setupShard(desc)
+	end
 end)
 
 QuestUpdate.OnClientEvent:Connect(function(action, payload)

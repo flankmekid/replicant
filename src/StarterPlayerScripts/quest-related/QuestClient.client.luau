@@ -191,34 +191,42 @@ end
 local function createMarker(partName, questType)
 	destroyMarker()
 	local target = Workspace:FindFirstChild(partName, true)
-	if not target then
-		return
+	local entry = trackedId and activeQuests[trackedId]
+	local position = nil
+
+	if target then
+		local bbGui = Instance.new("BillboardGui")
+		bbGui.Name = "QuestMarker"
+		bbGui.Adornee = target
+		bbGui.Size = UDim2.new(0, 60, 0, 60)
+		bbGui.AlwaysOnTop = true
+		-- A GUI in PlayerGui resets on spawn by default, which would delete the marker on
+		-- every death while the quest is still tracked.
+		bbGui.ResetOnSpawn = false
+		bbGui.Parent = PlayerGui
+
+		local icon = Instance.new("ImageLabel")
+		icon.Size = UDim2.new(1, 0, 1, 0)
+		icon.BackgroundTransparency = 1
+		icon.Image = "rbxassetid://17426600101"
+		icon.ImageColor3 = questType == "Main" and colorMain or colorSide
+		icon.Parent = bbGui
+
+		activeMarker = bbGui
+
+		position = if target:IsA("BasePart")
+			then target.Position
+			elseif target:IsA("Model") then target:GetPivot().Position
+			else nil
+	elseif QuestConfig.Sites and QuestConfig.Sites[partName] then
+		pcall(function()
+			position = QuestConfig.SitePosition(partName)
+		end)
 	end
 
-	local bbGui = Instance.new("BillboardGui")
-	bbGui.Name = "QuestMarker"
-	bbGui.Adornee = target
-	bbGui.Size = UDim2.new(0, 60, 0, 60)
-	bbGui.AlwaysOnTop = true
-	-- A GUI in PlayerGui resets on spawn by default, which would delete the marker on
-	-- every death while the quest is still tracked.
-	bbGui.ResetOnSpawn = false
-	bbGui.Parent = PlayerGui
-
-	local icon = Instance.new("ImageLabel")
-	icon.Size = UDim2.new(1, 0, 1, 0)
-	icon.BackgroundTransparency = 1
-	icon.Image = "rbxassetid://17426600101"
-	icon.ImageColor3 = questType == "Main" and colorMain or colorSide
-	icon.Parent = bbGui
-
-	activeMarker = bbGui
-	local entry = trackedId and activeQuests[trackedId]
-	local position = if target:IsA("BasePart")
-		then target.Position
-		elseif target:IsA("Model") then target:GetPivot().Position
-		else nil
-	setMapMarker(position, entry and entry.Data.Title, questType)
+	if position then
+		setMapMarker(position, entry and entry.Data.Title, questType)
+	end
 end
 
 -- The marker part for the quest's current step. StepTargets[progress] overrides
@@ -851,6 +859,13 @@ function reEvalAll()
 	refreshQuestStates()
 	for _, def in ipairs(npcDefs) do
 		local entry = npcIcons[def.key]
+		if not entry or not entry.adornee or not entry.adornee.Parent then
+			local part = def.hrpPath()
+			if part then
+				registerIcon(def.key, part)
+				entry = npcIcons[def.key]
+			end
+		end
 		if not entry then
 			continue
 		end
@@ -860,6 +875,9 @@ function reEvalAll()
 		if not available then
 			setShown(def.key, false)
 		end
+	end
+	if trackedId and not activeMarker then
+		updateTracker()
 	end
 end
 
