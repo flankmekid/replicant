@@ -20,6 +20,7 @@
   - MainMenu `MainScript` edit
   - `LiturgyDisplay` HUD resize and DrawnIcon book/scroll icons
   - `StarterGui.VoidShardHud`
+  - `StarterGui.BossHealthGUI`: Place-authored Souls-style boss health bar at screen bottom (`HPBackground` at `UDim2.new(0.5, 0, 0.82, 0)`), ornate border `rbxassetid://80520875747208`, `Bodoni` font for `BossName`, 9 segment notch dividers. Driven cleanly by `BossHealthController.client.luau` without layout modifications. ResetOnSpawn set to false.
   - Restyled `DropFrameGUI` with rewritten `DropScript`
   - `StarterGui.DeathScreen`: DisplayOrder set to 4, ResetOnSpawn set to false, and Handler updated to coordinate smooth death/respawn transitions and cancel stale quote sessions
   - `VoidMerchantSpot` part and `MapBound` positions
@@ -64,6 +65,11 @@
 - **Party System**: `PartyService` (max 4 members, leader invites/kicks/challenges, attributes `PartyId`/`PartyLeader`/`PartyOrder`, remote `remotes.Party`). Allies deal 10% damage, never stun (`StunImmuneUntil`), and share kill credit within 150 studs. `BossClaims` restricts each story boss fight to one party.
 - **Story Boss & Replay Altars**: `StoryBoss.Register{ Replay = { Altar, AltarPosition, Unlocked, LockedHint, Liturgy, Shards }, AltarOnly, YieldAt }`. Bosses can be rechallenged at altars; spoils are rewarded once per hour per boss per player (key `Replay:<Event>` in quest data cooldowns).
 - **Spire Fast Travel & Boss Shrines**: Travel map supports both Spires (250 L) and Boss Shrines / Race Boss Triggers (500 L, no cooldown). Only boss fights attempted at least once are unlocked. Resolves physical altars (`CastellanAltar`, `HollowCrownAltar`, `MaraAltar`, `AelanaAltar`, `PrimalMawAltar`) or race trigger NPCs (`arcBossFight` for Arcueid, `seerBoss` for Master Lindamea). For Master Lindamea, the player is safely teleported behind the NPC (`TeleportBehind = true`) onto the cliff ground so they are never cast over the cliff edge.
+- **Spire Checkpoints (Bonfire Respawns)**: Resting or attuning at any Spire (`SpireHandler.server.luau`) persists `LastSpireRested` to the player's profile via `DataManager`. Upon death or world respawn, `mainGameHandler.server.luau` spawns the player directly at their last rested Spire rather than the race spawn.
+- **Covenants Architecture**:
+  - **The Illyrian Wardens**: Led by **Lady Morrighan** at Vael's Rest with **Sidurgu** as cynical mentor / last sane Abysswalker. Overrun warzone at Fort Dusk. Seeks to preserve humanity at all costs, hiding the truth that Spires burn living Liturgy. Capstone: *Radiant Aegis & Banner*.
+  - **The Apostles of Ruin**: Led by **First Apostle Malakor** at Azim Perimeter / Chasm depths; **Hierophant Caelis** is their fallen icon at the Azim. Seeks to unmake mortal vessels into immortal Void Archons. Capstone: *Void Archon Form*.
+  - **The Verdant Cradle**: Led by **Matron Elora** in the Verdant Wound. Completely separate from Wick. Views the Void as cosmic compost; nature reclamation and acceptance of deep time. Capstone: *Living Briar & Stonehide*.
 
 ---
 
