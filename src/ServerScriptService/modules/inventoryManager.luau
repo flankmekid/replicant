@@ -188,6 +188,17 @@ function InventoryManager:SaveState()
 	})
 
 	self:Sync()
+
+	local QuestManager = _G.QuestManager
+	if not QuestManager then
+		pcall(function()
+			QuestManager =
+				require(game:GetService("ServerScriptService").modules:WaitForChild("QuestServer"))
+		end)
+	end
+	if QuestManager and QuestManager.SyncMawQuest then
+		QuestManager.SyncMawQuest(self.Player)
+	end
 end
 
 -- InventoryManager:Equip() - put an item in a hotbar or equipment slot
@@ -578,22 +589,18 @@ end
 -- Return: number of owned copies.
 function InventoryManager:CountItem(itemName)
 	local total = 0
+	local function matchName(name)
+		return name == itemName
+			or (itemName == "PrimalOffering" and name == "Primal Offering")
+			or (itemName == "Primal Offering" and name == "PrimalOffering")
+	end
 	for _, item in ipairs(self.Inventory) do
-		if
-			item.Name == itemName
-			or (itemName == "PrimalOffering" and item.Name == "Primal Offering")
-		then
+		if matchName(item.Name) then
 			total += (item.Amount or 1)
 		end
 	end
 	for _, item in pairs(self.Hotbar) do
-		if
-			item
-			and (
-				item.Name == itemName
-				or (itemName == "PrimalOffering" and item.Name == "Primal Offering")
-			)
-		then
+		if item and matchName(item.Name) then
 			total += (item.Amount or 1)
 		end
 	end
@@ -611,13 +618,16 @@ function InventoryManager:ConsumeItem(itemName, amount)
 		return false
 	end
 
+	local function matchName(name)
+		return name == itemName
+			or (itemName == "PrimalOffering" and name == "Primal Offering")
+			or (itemName == "Primal Offering" and name == "PrimalOffering")
+	end
+
 	local remaining = amount
 	for i = #self.Inventory, 1, -1 do
 		local item = self.Inventory[i]
-		if
-			item.Name == itemName
-			or (itemName == "PrimalOffering" and item.Name == "Primal Offering")
-		then
+		if matchName(item.Name) then
 			local curAmount = item.Amount or 1
 			if curAmount <= remaining then
 				remaining -= curAmount
@@ -635,13 +645,7 @@ function InventoryManager:ConsumeItem(itemName, amount)
 
 	if remaining > 0 then
 		for slot, item in pairs(self.Hotbar) do
-			if
-				item
-				and (
-					item.Name == itemName
-					or (itemName == "PrimalOffering" and item.Name == "Primal Offering")
-				)
-			then
+			if item and matchName(item.Name) then
 				local curAmount = item.Amount or 1
 				if curAmount <= remaining then
 					remaining -= curAmount
@@ -966,4 +970,5 @@ function InventoryManager:Sync()
 	})
 end
 
+_G.InventoryManager = InventoryManager
 return InventoryManager
