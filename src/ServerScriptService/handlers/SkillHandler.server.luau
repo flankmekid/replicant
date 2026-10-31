@@ -6,6 +6,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
+local TweenService = game:GetService("TweenService")
 
 local DataManager = require(ServerScriptService.modules.dataManager)
 local RaceConfig = require(ReplicatedStorage.modules.RaceConfig)
@@ -17,6 +18,42 @@ local RacialSkills = require(ServerScriptService.modules.RacialSkills)
 
 local CastSkillRemote = ReplicatedStorage.remotes.CastSkill
 local serverCooldowns = {}
+
+local function playHyperArmorIndicator(char)
+	if not char or not char:FindFirstChild("HumanoidRootPart") then
+		return
+	end
+	local dangerFX = ReplicatedStorage:FindFirstChild("assets")
+		and ReplicatedStorage.assets:FindFirstChild("FX")
+		and ReplicatedStorage.assets.FX:FindFirstChild("danger")
+	if not dangerFX then
+		return
+	end
+
+	local NewShield = dangerFX:Clone()
+	game.Debris:AddItem(NewShield, 1)
+	local WeldCon = Instance.new("WeldConstraint")
+	WeldCon.Parent = NewShield
+	NewShield.Parent = char
+	local soundPart = char:FindFirstChild("Torso") or char.HumanoidRootPart
+	local parrysfx = Instance.new("Sound")
+	parrysfx.Parent = soundPart
+	parrysfx.SoundId = "rbxassetid://7100154577"
+	parrysfx.Volume = 0.5
+	parrysfx.RollOffMaxDistance = 60
+	parrysfx.RollOffMinDistance = 10
+	parrysfx.RollOffMode = Enum.RollOffMode.Inverse
+	NewShield.CFrame = char.HumanoidRootPart.CFrame * CFrame.new(0, 5, 0)
+	WeldCon.Part0 = char.HumanoidRootPart
+	WeldCon.Part1 = NewShield
+	TweenService:Create(
+		NewShield,
+		TweenInfo.new(0.1, Enum.EasingStyle.Cubic, Enum.EasingDirection.InOut),
+		{ Transparency = 1, Color = Color3.fromRGB(255, 0, 0) }
+	):Play()
+	parrysfx:Play()
+	game.Debris:AddItem(parrysfx, 3)
+end
 
 -- The client arms its cooldown only when this reply says "Accepted", so a rejected
 -- cast never puts the skill on cooldown.
@@ -164,6 +201,7 @@ CastSkillRemote.OnServerEvent:Connect(function(player, skillName, mouseHit)
 	local armorSkill = (skillInfo.Type ~= "Buff") and (skillInfo.HyperArmor ~= false)
 	if armorSkill then
 		char:SetAttribute("HyperArmor", true)
+		playHyperArmorIndicator(char)
 		local armorWindow = skillInfo.HyperArmorDuration or 1.0
 		task.delay(armorWindow, function()
 			if char then

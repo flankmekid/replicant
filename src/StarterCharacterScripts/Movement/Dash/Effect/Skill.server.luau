@@ -8,35 +8,123 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Debris = game:GetService("Debris")
 
+local StateHandler = require(ReplicatedStorage.modules.stateHandler)
+
 local ownerChar = script:FindFirstAncestorOfClass("Model")
 local minInterval = 0.25
 local lastEffect = 0
 
+local currentCloakToken = 0
+local savedCloakTransparencies = {}
+
+local hum = ownerChar and ownerChar:FindFirstChildOfClass("Humanoid")
+if hum then
+	hum.Died:Connect(function()
+		ownerChar:SetAttribute("Cloaked", nil)
+		table.clear(savedCloakTransparencies)
+	end)
+end
+
 -- Temporarily cloaks a character's visible body parts, accessories, face decal, and equipped
 -- weapon for duration seconds (used by Ancestor's Bat Blink and Seer's Phantom Dash).
+-- Robust against rapid dash spam, combat interactions, and race condition desyncs.
 local function cloakCharacter(char, duration)
-	local saved = {}
-	for _, desc in ipairs(char:GetDescendants()) do
-		if (desc:IsA("BasePart") or desc:IsA("Decal")) and desc.Name ~= "HumanoidRootPart" then
-			if desc.Transparency < 1 then
-				saved[desc] = desc.Transparency
-				desc.Transparency = 1
+	currentCloakToken += 1
+	local thisToken = currentCloakToken
+	char:SetAttribute("Cloaked", true)
+
+	-- Only capture true baseline transparencies if not already cloaked
+	local isAlreadyCloaked = (thisToken > 1 and next(savedCloakTransparencies) ~= nil)
+	if not isAlreadyCloaked then
+		table.clear(savedCloakTransparencies)
+		for _, desc in ipairs(char:GetDescendants()) do
+			if (desc:IsA("BasePart") or desc:IsA("Decal")) and desc.Name ~= "HumanoidRootPart" then
+				if desc.Transparency < 0.7 then
+					savedCloakTransparencies[desc] = desc.Transparency
+				end
 			end
 		end
 	end
+
+	-- Apply full cloak to all visual parts & decals
+	for _, desc in ipairs(char:GetDescendants()) do
+		if (desc:IsA("BasePart") or desc:IsA("Decal")) and desc.Name ~= "HumanoidRootPart" then
+			desc.Transparency = 1
+		end
+	end
+
 	task.delay(duration, function()
-		for inst, oldTrans in pairs(saved) do
+		if not char or not char.Parent then
+			return
+		end
+		-- If a newer dash has occurred during this duration, let that newer dash handle uncloaking
+		if currentCloakToken ~= thisToken then
+			return
+		end
+
+		char:SetAttribute("Cloaked", nil)
+
+		local player = game:GetService("Players"):GetPlayerFromCharacter(char)
+		local stats = player and player:FindFirstChild("PlayerStats")
+		local raceVal = stats and stats:FindFirstChild("Race") and stats.Race.Value
+
+		for inst, oldTrans in pairs(savedCloakTransparencies) do
 			if inst and inst.Parent then
 				-- Respect Maw's limb-cripple transparency if a limb was bitten during the dash.
 				if
 					(inst.Name == "Left Arm" and char:GetAttribute("CrippledArm"))
 					or (inst.Name == "Left Leg" and char:GetAttribute("CrippledLeg"))
 				then
+					inst.Transparency = 1
 					continue
 				end
-				inst.Transparency = oldTrans
+
+				-- Respect race-specific invisibilities
+				if inst.Name == "Head" and (raceVal == "Seer" or raceVal == "Maw") then
+					inst.Transparency = 1
+					continue
+				end
+				if
+					inst:IsA("Decal")
+					and inst.Name == "Face"
+					and (raceVal == "Seer" or raceVal == "Maw")
+				then
+					inst.Transparency = 1
+					continue
+				end
+				if inst.Name == "Right Arm" and raceVal == "Cruor" then
+					inst.Transparency = 1
+					continue
+				end
+
+				-- If oldTrans was corrupted (>= 0.7), restore to 0
+				if oldTrans >= 0.7 then
+					inst.Transparency = 0
+				else
+					inst.Transparency = oldTrans
+				end
 			end
 		end
+
+		-- Fallback safety pass on standard character limbs to ensure the player is never left invisible
+		for _, child in ipairs(char:GetChildren()) do
+			if child:IsA("BasePart") and child.Name ~= "HumanoidRootPart" then
+				local shouldBeInvisible = (
+					child.Name == "Head" and (raceVal == "Seer" or raceVal == "Maw")
+				)
+					or (child.Name == "Right Arm" and raceVal == "Cruor")
+					or (child.Name == "Left Arm" and char:GetAttribute("CrippledArm"))
+					or (child.Name == "Left Leg" and char:GetAttribute("CrippledLeg"))
+
+				if shouldBeInvisible then
+					child.Transparency = 1
+				elseif child.Transparency > 0.05 then
+					child.Transparency = 0
+				end
+			end
+		end
+
+		table.clear(savedCloakTransparencies)
 	end)
 end
 
@@ -57,13 +145,20 @@ script.Parent.OnServerEvent:Connect(function(plr)
 	local lineageUnlocked = char:GetAttribute("LineageUnlocked") == true
 
 	if lineageUnlocked and raceVal == "Ancestor" then
-		-- Ancestor Bat Blink: cloak for 0.42s and burst into a swarm of crimson/black bats.
+		-- Ancestor Bat Blink: 0.30s of true i-frames, cloak for 0.42s and burst into a swarm of crimson/black bats.
+		char:SetAttribute("Invulnerable", true)
+		StateHandler.SetState(char, "Dodging", true, 0.30)
+		task.delay(0.30, function()
+			if char and char.Parent then
+				char:SetAttribute("Invulnerable", nil)
+			end
+		end)
+
 		cloakCharacter(char, 0.42)
 		local gunHandle = ReplicatedStorage.assets:FindFirstChild("gunHandle")
 		local batSource = gunHandle
 			and gunHandle:FindFirstChild("Laser2")
-			and gunHandle.Laser2:FindFirstChild("Attachment")
-			and gunHandle.Laser2.Attachment:FindFirstChild("butterfly")
+			and gunHandle.Laser2:FindFirstChild("butterfly")
 		if batSource then
 			local att = Instance.new("Attachment")
 			att.Name = "BatBlinkAtt"
@@ -77,9 +172,15 @@ script.Parent.OnServerEvent:Connect(function(plr)
 			bats.Enabled = true
 			bats.Parent = att
 			bats:Emit(18)
+			local partic = batSource.Parent:FindFirstChild("ParticleEmitter"):Clone()
+			partic.Enabled = true
+			partic.Parent = att
 			task.delay(0.42, function()
 				if bats and bats.Parent then
 					bats.Enabled = false
+				end
+				if partic and partic.Parent then
+					partic.Enabled = false
 				end
 			end)
 			Debris:AddItem(att, 1.2)
@@ -90,10 +191,10 @@ script.Parent.OnServerEvent:Connect(function(plr)
 			bClone.Parent = hrp
 			for _, p in ipairs(bClone:GetChildren()) do
 				if p:IsA("ParticleEmitter") then
-					p:Emit(10)
+					p:Emit(4)
 				end
 			end
-			Debris:AddItem(bClone, 1.0)
+			Debris:AddItem(bClone, 0.5)
 		end
 		return
 	elseif lineageUnlocked and raceVal == "Seer" then
@@ -103,7 +204,7 @@ script.Parent.OnServerEvent:Connect(function(plr)
 		if pGlow and pGlow:FindFirstChild("Glow") then
 			local g = pGlow.Glow:Clone()
 			g.Parent = hrp
-			Debris:AddItem(g, 0.45)
+			Debris:AddItem(g, 0.30)
 		end
 	end
 

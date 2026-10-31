@@ -151,28 +151,15 @@ local function processHit(
 				game.Debris:AddItem(sound, 3)
 				game.Debris:AddItem(effect, 0.3)
 
-				if
-					targetChar:FindFirstChild("Torso") or targetChar:FindFirstChild("UpperTorso")
-				then
-					for _, part in pairs(targetChar:GetChildren()) do
-						if
-							part:IsA("BasePart")
-							and part ~= targetHRP
-							and part.Name ~= "Head"
-							and part.Name ~= "Left Arm"
-						then
-							local oldTrans = part.Transparency
-							part.Transparency = 0.7
-							task.delay(0.3, function()
-								part.Transparency = oldTrans
-							end)
-						end
-					end
-				end
+				StateHandler.PlayDodgeGhost(targetChar)
 				return
 			end
 
 			local function doAttack(extraDmg, finalKnockback)
+				if not targetChar:GetAttribute("HyperArmor") then
+					hitboxClass.CancelForCharacter(targetChar)
+				end
+
 				local direction = (targetHRP.Position - originPosition).Unit
 
 				local animID = (math.random(1, 100) < 50) and "rbxassetid://96311777205911"
@@ -304,6 +291,9 @@ local function processHit(
 
 				-- A parry beats hyper armor: clear it so the punish stun lands.
 				attackerChar:SetAttribute("HyperArmor", nil)
+				targetChar:SetAttribute("AutoParryUntil", workspace:GetServerTimeNow() + 0.3)
+				StateHandler.SetState(targetChar, "Parrying", true, 0.3)
+				hitboxClass.CancelForCharacter(attackerChar)
 				StateHandler.SetStun(attackerChar, true, 0.5, 2)
 				StateHandler.SetState(attackerChar, "CantAnything", true, 0.5)
 				ParryService.ResetParry(game.Players:GetPlayerFromCharacter(targetChar))
@@ -712,7 +702,7 @@ function module.BerserkerArmor(player)
 			char.Head.Color = oldHeadColor
 		end
 
-		if char then
+		if char and not char:GetAttribute("Cloaked") then
 			if visuals.InvisibleHair then
 				for i, v in pairs(char:GetChildren()) do
 					if v:IsA("Accessory") and v.AccessoryType ~= Enum.AccessoryType.Hair then
@@ -1120,6 +1110,15 @@ function module.MantraPalm(player)
 
 					-- A parry beats hyper armor: clear it so the punish stun lands.
 					player.Character:SetAttribute("HyperArmor", nil)
+					humanoid.Parent:SetAttribute(
+						"AutoParryUntil",
+						workspace:GetServerTimeNow() + 0.3
+					)
+					StateHandler.SetState(humanoid.Parent, "Parrying", true, 0.3)
+					hitboxClass.CancelForCharacter(player.Character)
+					pcall(function()
+						Hitbox:Destroy()
+					end)
 					StateHandler.SetStun(player.Character, true, 0.5, 2)
 					StateHandler.SetState(player.Character, "CantAnything", true, 0.5)
 					ParryService.ResetParry(game.Players:GetPlayerFromCharacter(humanoid.Parent))
@@ -1304,20 +1303,7 @@ function module.MantraPalm(player)
 					game.Debris:AddItem(sound, 3)
 					game.Debris:AddItem(effect, 0.3)
 
-					if humanoid.Parent.Torso then
-						for _, part in pairs(humanoid.Parent:GetChildren()) do
-							if
-								part:IsA("BasePart")
-								and part ~= humanoid.Parent.HumanoidRootPart
-							then
-								local oldTrans = part.Transparency
-								part.Transparency = 0.7
-								task.delay(0.3, function()
-									part.Transparency = oldTrans
-								end)
-							end
-						end
-					end
+					StateHandler.PlayDodgeGhost(humanoid.Parent)
 				end
 			end
 		end
@@ -1603,22 +1589,7 @@ function module.Gohadoken(player)
 					game.Debris:AddItem(sound, 3)
 					game.Debris:AddItem(effect, 0.3)
 
-					if targetChar.Torso then
-						for _, part in pairs(targetChar:GetChildren()) do
-							if
-								part:IsA("BasePart")
-								and part ~= targetHRP
-								and part.Name ~= "Head"
-								and part.Name ~= "Left Arm"
-							then
-								local oldTrans = part.Transparency
-								part.Transparency = 0.7
-								task.delay(0.3, function()
-									part.Transparency = oldTrans
-								end)
-							end
-						end
-					end
+					StateHandler.PlayDodgeGhost(targetChar)
 
 					return
 				end
@@ -1771,6 +1742,15 @@ function module.Gohadoken(player)
 
 					-- A parry beats hyper armor: clear it so the punish stun lands.
 					player.Character:SetAttribute("HyperArmor", nil)
+					humanoid.Parent:SetAttribute(
+						"AutoParryUntil",
+						workspace:GetServerTimeNow() + 0.3
+					)
+					StateHandler.SetState(humanoid.Parent, "Parrying", true, 0.3)
+					hitboxClass.CancelForCharacter(player.Character)
+					pcall(function()
+						Hitbox:Destroy()
+					end)
 					StateHandler.SetStun(player.Character, true, 0.5, 2)
 					StateHandler.SetState(player.Character, "CantAnything", true, 0.5)
 					ParryService.ResetParry(game.Players:GetPlayerFromCharacter(targetChar))
@@ -1989,22 +1969,7 @@ function module.Messatsu(player)
 					game.Debris:AddItem(sound, 3)
 					game.Debris:AddItem(effect, 0.3)
 
-					if targetChar.Torso then
-						for _, part in pairs(targetChar:GetChildren()) do
-							if
-								part:IsA("BasePart")
-								and part ~= targetHRP
-								and part.Name ~= "Head"
-								and part.Name ~= "Left Arm"
-							then
-								local oldTrans = part.Transparency
-								part.Transparency = 0.7
-								task.delay(0.3, function()
-									part.Transparency = oldTrans
-								end)
-							end
-						end
-					end
+					StateHandler.PlayDodgeGhost(targetChar)
 
 					return
 				end

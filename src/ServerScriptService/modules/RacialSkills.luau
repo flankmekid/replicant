@@ -126,25 +126,15 @@ local function processHit(
 
 		if StateHandler.GetState(targetChar, "Dodging") then
 			playSound(targetHRP, ReplicatedStorage.assets.sounds:FindFirstChild("Dodged"))
-
-			for _, part in pairs(targetChar:GetChildren()) do
-				if
-					part:IsA("BasePart")
-					and part.Name ~= "HumanoidRootPart"
-					and part.Name ~= "Head"
-					and part.Name ~= "Left Arm"
-				then
-					local oldTansparency = part.Transparency
-					part.Transparency = 0.7
-					task.delay(0.5, function()
-						part.Transparency = oldTansparency
-					end)
-				end
-			end
+			StateHandler.PlayDodgeGhost(targetChar, 0.5)
 			continue
 		end
 
 		local function applyFinalDamage(modDamage: number, modKnockback: number)
+			if not targetChar:GetAttribute("HyperArmor") then
+				HitboxClass.CancelForCharacter(targetChar)
+			end
+
 			local direction = (targetHRP.Position - originPosition).Unit
 
 			local animID = (math.random() > 0.5) and "rbxassetid://96311777205911"
@@ -349,8 +339,29 @@ local function processHit(
 
 			-- A parry beats hyper armor: clear it so the punish stun lands.
 			attackerChar:SetAttribute("HyperArmor", nil)
+			targetChar:SetAttribute("AutoParryUntil", workspace:GetServerTimeNow() + 0.3)
+			StateHandler.SetState(targetChar, "Parrying", true, 0.3)
+			HitboxClass.CancelForCharacter(attackerChar)
 			StateHandler.SetStun(attackerChar, true, 0.5, 2)
 			StateHandler.SetState(attackerChar, "CantAnything", true, 0.5)
+			ParryService.ResetParry(game.Players:GetPlayerFromCharacter(targetChar))
+			require(game.ServerScriptService.modules.BlockResolver).OnParrySuccess(targetChar)
+			if game.Players:GetPlayerFromCharacter(targetChar) then
+				ReplicatedStorage.remotes.replicate:FireClient(
+					game.Players:GetPlayerFromCharacter(targetChar),
+					{
+						Type = "Combat",
+						Action = "M1",
+						Func = "Parry",
+						FolderName = (
+							targetChar:FindFirstChildOfClass("Tool")
+							and targetChar:FindFirstChildOfClass("Tool").Name
+						) or "Katana",
+					},
+					attackerChar,
+					targetChar
+				)
+			end
 
 			AnimationHandler.StopAnim(attackerChar, "ALL")
 			AnimationHandler.LoadAnim(
@@ -585,7 +596,12 @@ function RacialSkills.Seer(player: Player, character: Model)
 	task.spawn(function()
 		-- 10 ticks of 0.4 seconds active and a 0.1-second gap, about 5 seconds in total.
 		for i = 1, 10 do
-			if not hitbox or not character or character.Humanoid.Health <= 0 then
+			if
+				not hitbox
+				or not character
+				or not character:FindFirstChild("Humanoid")
+				or character.Humanoid.Health <= 0
+			then
 				break
 			end
 			hitbox:Start()
@@ -596,9 +612,7 @@ function RacialSkills.Seer(player: Player, character: Model)
 			table.clear(hitList)
 			task.wait(0.1)
 		end
-	end)
 
-	task.delay(5, function()
 		if hitbox then
 			hitbox:Destroy()
 		end
@@ -988,22 +1002,7 @@ function RacialSkills.Marasi(player: Player, character: Model)
 					game.Debris:AddItem(sound, 3)
 					game.Debris:AddItem(effect, 0.3)
 
-					if targetChar.Torso then
-						for _, part in pairs(targetChar:GetChildren()) do
-							if
-								part:IsA("BasePart")
-								and part ~= targetHRP
-								and part.Name ~= "Head"
-								and part.Name ~= "Left Arm"
-							then
-								local oldTrans = part.Transparency
-								part.Transparency = 0.7
-								task.delay(0.3, function()
-									part.Transparency = oldTrans
-								end)
-							end
-						end
-					end
+					StateHandler.PlayDodgeGhost(targetChar)
 
 					return
 				end
@@ -1306,20 +1305,7 @@ function RacialSkills.Cruor(player: Player, character: Model)
 
 			if StateHandler.GetState(target, "Dodging") then
 				playSound(target.HumanoidRootPart, SoundFolder:FindFirstChild("Dodged"))
-				for _, part in pairs(target:GetChildren()) do
-					if
-						part:IsA("BasePart")
-						and part.Name ~= "HumanoidRootPart"
-						and part.Name ~= "Head"
-						and part.Name ~= "Left Arm"
-					then
-						local oldTrans = part.Transparency
-						part.Transparency = 0.7
-						task.delay(0.3, function()
-							part.Transparency = oldTrans
-						end)
-					end
-				end
+				StateHandler.PlayDodgeGhost(target)
 				continue
 			end
 
@@ -1609,21 +1595,7 @@ function RacialSkills.Arach(player: Player, character: Model, mouseHit: CFrame?)
 			end
 		elseif enemyState.Dodging then
 			playSound(enemyChar.HumanoidRootPart, SoundFolder:FindFirstChild("Dodged"))
-
-			for _, part in pairs(enemyChar:GetChildren()) do
-				if
-					part:IsA("BasePart")
-					and part.Name ~= "HumanoidRootPart"
-					and part.Name ~= "Head"
-				then
-					local oldTrans = part.Transparency
-					part.Transparency = 0.7
-					task.delay(0.3, function()
-						part.Transparency = oldTrans
-					end)
-				end
-			end
-
+			StateHandler.PlayDodgeGhost(enemyChar)
 			RagdollManager.Ragdoll(character, 2)
 		end
 	end
@@ -1799,17 +1771,7 @@ function RacialSkills.Ancestor(player: Player, character: Model)
 				game.Debris:AddItem(sound, 3)
 				game.Debris:AddItem(effect, 0.3)
 
-				if target:FindFirstChild("Torso") or target:FindFirstChild("UpperTorso") then
-					for _, part in pairs(target:GetChildren()) do
-						if part:IsA("BasePart") and part ~= tHRP and part.Name ~= "Head" then
-							local oldTrans = part.Transparency
-							part.Transparency = 0.7
-							task.delay(0.3, function()
-								part.Transparency = oldTrans
-							end)
-						end
-					end
-				end
+				StateHandler.PlayDodgeGhost(target)
 				continue
 			end
 
@@ -1870,7 +1832,13 @@ function RacialSkills.Ancestor(player: Player, character: Model)
 					end)
 				end
 
-				hum.Health = math.min(hum.Health + 15, hum.MaxHealth)
+				local drainHeal = 15
+				if
+					target:GetAttribute("Bleeding") and character:GetAttribute("LineageUnlocked")
+				then
+					drainHeal = 22
+				end
+				dmgCalculator.ApplyAncestorHeal(character, drainHeal)
 
 				-- If the target died, remove the weld at once, so the body does not drag the
 				-- attacker down.
@@ -2177,7 +2145,7 @@ function RacialSkills._tryMawCripple(attackerChar: Model, targetChar: Model)
 		task.delay(mawCrippleDuration, function()
 			if targetChar and targetChar.Parent then
 				targetChar:SetAttribute("CrippledArm", nil)
-				if limb and limb.Parent then
+				if limb and limb.Parent and not targetChar:GetAttribute("Cloaked") then
 					limb.Transparency = 0
 				end
 			end
@@ -2196,7 +2164,7 @@ function RacialSkills._tryMawCripple(attackerChar: Model, targetChar: Model)
 						targetChar:SetAttribute("DashLocked", nil)
 					end
 				end
-				if limb and limb.Parent then
+				if limb and limb.Parent and not targetChar:GetAttribute("Cloaked") then
 					limb.Transparency = 0
 				end
 			end
@@ -2217,6 +2185,13 @@ function RacialSkills.CrimsonRay(player: Player, character: Model, mouseHit: CFr
 	local head = character:FindFirstChild("Head") :: BasePart
 	if not hrp or not hum or not head then
 		return
+	end
+
+	-- Movement Snap & Fire: snap HRP facing to match current movement direction on cast
+	local moveDir = hum.MoveDirection
+	local flatMove = Vector3.new(moveDir.X, 0, moveDir.Z)
+	if flatMove.Magnitude > 0.1 then
+		hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + flatMove.Unit)
 	end
 
 	StateHandler.SetState(character, "CantAnything", true, 1.1)
@@ -2260,17 +2235,14 @@ function RacialSkills.CrimsonRay(player: Player, character: Model, mouseHit: CFr
 	end
 
 	playSound(character, SoundFolder:FindFirstChild("Gunshot"))
-	playSound(character, SoundFolder:FindFirstChild("Fire"))
+	--playSound(character, SoundFolder:FindFirstChild("Fire"))
 
 	local beamLength = 42
-	local originCF = hrp.CFrame
-	if mouseHit then
-		local aimVec = (mouseHit.Position - hrp.Position)
-		local flatAim = Vector3.new(aimVec.X, 0, aimVec.Z)
-		if flatAim.Magnitude > 1 then
-			originCF = CFrame.lookAt(hrp.Position, hrp.Position + flatAim.Unit)
-		end
-	end
+	-- Fires a straight line in the direction of the player's HRP
+	local flatFacing = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
+	local originCF = if flatFacing.Magnitude > 0.01
+		then CFrame.lookAt(hrp.Position, hrp.Position + flatFacing.Unit)
+		else hrp.CFrame
 
 	-- Visual crimson laser beam from the eyes.
 	local beamPart = Instance.new("Part")
@@ -2332,6 +2304,10 @@ function RacialSkills.CrimsonRay(player: Player, character: Model, mouseHit: CFr
 			if not hitList[targetChar .. "_bled"] and typeof(targetChar) == "Instance" then
 				hitList[targetChar .. "_bled"] = true
 				task.spawn(function()
+					local bleedToken = (targetChar:GetAttribute("BleedToken") or 0) + 1
+					targetChar:SetAttribute("BleedToken", bleedToken)
+					targetChar:SetAttribute("Bleeding", true)
+
 					for _ = 1, 4 do
 						task.wait(0.75)
 						if not targetChar or not targetChar.Parent then
@@ -2363,6 +2339,15 @@ function RacialSkills.CrimsonRay(player: Player, character: Model, mouseHit: CFr
 							end
 							Debris:AddItem(bClone, 1)
 						end
+					end
+
+					if
+						targetChar
+						and targetChar.Parent
+						and targetChar:GetAttribute("BleedToken") == bleedToken
+					then
+						targetChar:SetAttribute("Bleeding", nil)
+						targetChar:SetAttribute("BleedToken", nil)
 					end
 				end)
 			end

@@ -92,8 +92,8 @@ function module.CalculateDamage(
 	stunOverride,
 	stunSpeedOverride
 )
-	if not targetChar then
-		return
+	if not targetChar or targetChar:GetAttribute("Invulnerable") then
+		return 0
 	end
 
 	local targetHum = targetChar:FindFirstChild("Humanoid")
@@ -207,10 +207,51 @@ function module.CalculateDamage(
 		finalDamage *= allyDamageShare
 	end
 
+	if StateHandler.GetState(targetChar, "DefenseBuff") then
+		finalDamage = finalDamage * 0.6
+	end
+
+	if StateHandler.GetState(attackerChar, "AttackBuff") then
+		finalDamage = finalDamage * 1.3
+	end
+
+	-- Sanguine Barrier (Ancestor awakened lineage passive): absorbs incoming damage before health.
+	local bloodShield = targetChar:GetAttribute("BloodShield")
+	if bloodShield and bloodShield > 0 then
+		if finalDamage <= bloodShield then
+			local remShield = bloodShield - finalDamage
+			targetChar:SetAttribute("BloodShield", remShield > 0 and remShield or nil)
+			finalDamage = 0
+		else
+			finalDamage -= bloodShield
+			targetChar:SetAttribute("BloodShield", nil)
+		end
+
+		local tHRP = targetChar:FindFirstChild("HumanoidRootPart")
+		if tHRP then
+			local blood = game.ReplicatedStorage.assets.FX:FindFirstChild("BloodHitEff")
+			if blood and blood:FindFirstChild("Attachment") then
+				local bClone = blood.Attachment:Clone()
+				bClone.Parent = tHRP
+				for _, emitter in ipairs(bClone:GetChildren()) do
+					if emitter:IsA("ParticleEmitter") then
+						emitter:Emit(6)
+					end
+				end
+				Debris:AddItem(bClone, 0.8)
+			end
+		end
+	end
+
 	local wasDowned = DownedManager.CheckDownedCondition(targetChar, finalDamage, isInstantKill)
 
 	if wasDowned then
 		return finalDamage
+	end
+
+	-- Invulnerable or other i-frames triggered during check
+	if targetChar:GetAttribute("Invulnerable") then
+		return 0
 	end
 
 	-- An already downed target takes no damage, hit animation, or stun, because the
@@ -224,15 +265,9 @@ function module.CalculateDamage(
 		DownedManager.StopExecution(attackerChar)
 	end
 
-	if StateHandler.GetState(targetChar, "DefenseBuff") then
-		finalDamage = finalDamage * 0.6
+	if finalDamage > 0 then
+		targetHum:TakeDamage(finalDamage)
 	end
-
-	if StateHandler.GetState(attackerChar, "AttackBuff") then
-		finalDamage = finalDamage * 1.3
-	end
-
-	targetHum:TakeDamage(finalDamage)
 
 	if targetChar:FindFirstChild("Torso") then
 		local r = math.random(-180, 180)
@@ -274,8 +309,12 @@ function module.CalculateDamage(
 	end
 
 	-- An armored target does not flinch, so the hit animation does not cancel their
-	-- swing or cast. They still take the damage.
-	if not targetChar:GetAttribute("HyperArmor") and not allies then
+	-- swing or cast. They still take the damage. Stun overrides of 0 or false also skip flinch.
+	if
+		not targetChar:GetAttribute("HyperArmor")
+		and not allies
+		and (stunOverride == nil or stunOverride > 0)
+	then
 		local customHit = targetChar:GetAttribute("HitAnim")
 		local mobCfg = MobConfig.Mobs[targetChar.Name]
 		local hitConfig = customHit or (mobCfg and mobCfg.Animations and mobCfg.Animations.Hit)
@@ -301,8 +340,9 @@ function module.CalculateDamage(
 		game.Debris:AddItem(anim, 2)
 	end
 
-	-- Weapon hits already have their per-move hitstun from CombatCore.
-	if dmgType ~= "Weapon" and not allies then
+	-- Weapon hits already have their per-move hitstun from CombatCore. A stunOverride of 0
+	-- suppresses hitstun entirely (e.g. DoT / bleed ticks).
+	if dmgType ~= "Weapon" and not allies and (stunOverride == nil or stunOverride > 0) then
 		StateHandler.SetStun(targetChar, true, stunOverride or 0.85, stunSpeedOverride or 2)
 	end
 
@@ -315,7 +355,16 @@ function module.CalculateDamage(
 	end
 
 	if attackerChar:GetAttribute("Lifesteal") then
-		attackerChar.Humanoid.Health += 2
+		local hasLineage = attackerChar:GetAttribute("LineageUnlocked") == true
+		local healAmount = 2
+		-- True Lifesteal: 8% of damage dealt, scaling to 15% against bleeding targets for awakened Ancestors
+		if hasLineage then
+			local isBleeding = targetChar and targetChar:GetAttribute("Bleeding") == true
+			local share = isBleeding and 0.15 or 0.08
+			healAmount =
+				math.max(if isBleeding then 4 else 2, math.floor(finalDamage * share + 0.5))
+		end
+		module.ApplyAncestorHeal(attackerChar, healAmount, hasLineage)
 	end
 
 	-- Aegir racial passive: taking damage restores mana.
@@ -338,6 +387,68 @@ function module.CalculateDamage(
 	end
 
 	return finalDamage
+end
+
+-- module.ApplyAncestorHeal() - heals an Ancestor character and converts excess overflow
+-- healing into a temporary Sanguine Barrier (Blood Shield up to 15% Max HP) when awakened.
+-- @char: the character being healed
+-- @healAmount: amount of HP restored
+-- @forceLineage: optional override for lineage check
+function module.ApplyAncestorHeal(char: Model, healAmount: number, forceLineage: boolean?)
+	if not char then
+		return
+	end
+	local hum = char:FindFirstChild("Humanoid")
+	if not hum or hum.Health <= 0 then
+		return
+	end
+
+	local hasLineage = forceLineage
+	if hasLineage == nil then
+		hasLineage = char:GetAttribute("LineageUnlocked") == true
+	end
+
+	local oldHealth = hum.Health
+	local maxHealth = hum.MaxHealth
+	local newHealth = math.min(maxHealth, oldHealth + healAmount)
+	hum.Health = newHealth
+
+	-- Sanguine Barrier: excess healing converts into a temporary Blood Shield (up to 25% Max HP)
+	if hasLineage then
+		local excess = (oldHealth + healAmount) - maxHealth
+		if excess > 0 then
+			local maxShield = math.floor(maxHealth * 0.25)
+			local curShield = char:GetAttribute("BloodShield") or 0
+			local updatedShield = math.min(maxShield, curShield + excess)
+			char:SetAttribute("BloodShield", updatedShield)
+
+			-- Refresh 20-second decay timer
+			local token = (char:GetAttribute("BloodShieldToken") or 0) + 1
+			char:SetAttribute("BloodShieldToken", token)
+			task.delay(20, function()
+				if char and char.Parent and char:GetAttribute("BloodShieldToken") == token then
+					char:SetAttribute("BloodShield", nil)
+					char:SetAttribute("BloodShieldToken", nil)
+				end
+			end)
+
+			-- Subtle crimson pulse on HRP indicating barrier charge
+			local hrp = char:FindFirstChild("HumanoidRootPart")
+			if hrp then
+				local blood = game.ReplicatedStorage.assets.FX:FindFirstChild("BloodHitEff")
+				if blood and blood:FindFirstChild("Attachment") then
+					local bClone = blood.Attachment:Clone()
+					bClone.Parent = hrp
+					for _, emitter in ipairs(bClone:GetChildren()) do
+						if emitter:IsA("ParticleEmitter") then
+							emitter:Emit(4)
+						end
+					end
+					Debris:AddItem(bClone, 0.6)
+				end
+			end
+		end
+	end
 end
 
 return module
