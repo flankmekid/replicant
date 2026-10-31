@@ -63,8 +63,8 @@ local temperament = {
 	ParryCooldownTime = { 1.6, 6 },
 	-- The chance that a parry the boss lost becomes a trade: it recovers in TradeStun
 	-- and parries the next swing at once.
-	ParryTradeChance = { 0.85, 0.15 },
-	TradeStun = { 0.3, 0.5 },
+	ParryTradeChance = { 0.45, 0.15 },
+	TradeStun = { 1.3, 1.7 },
 	-- Seconds a timed parry may open early or late.
 	ParryError = { 0.03, 0.15 },
 	DashChance = { 0.6, 0.2 },
@@ -161,15 +161,16 @@ local function faceTarget(boss, targetPos)
 	if not root then
 		return
 	end
-	local gyro = root:FindFirstChild("MobGyro")
-	if not gyro then
-		return
-	end
 	local dir = (targetPos - root.Position) * Vector3.new(1, 0, 1)
 	if dir.Magnitude < 0.1 then
 		return
 	end
-	gyro.CFrame = CFrame.new(root.Position, root.Position + dir)
+	local lookCF = CFrame.lookAt(root.Position, root.Position + dir.Unit)
+	root.CFrame = lookCF
+	local gyro = root:FindFirstChild("MobGyro")
+	if gyro then
+		gyro.CFrame = lookCF
+	end
 end
 
 local function playSound(boss, soundName)
@@ -774,14 +775,15 @@ local function resolveHit(boss, targetChar, damage, knockback, breaksGuard)
 
 	if stateManager.GetState(targetChar, "Parrying") then
 		local cfg = boss.Cfg
-		local trade = math.random() < cfg.ParryTradeChance
-		local stun = if trade then cfg.TradeStun else 2
+		local trade = math.random() < (cfg.ParryTradeChance or 0.25)
+		local stun = if trade then math.max(cfg.TradeStun or 1.4, 1.4) else 2.2
 		stateManager.SetStun(boss.Model, true, stun, 2)
 		stateManager.SetState(boss.Model, "Parried", true, stun)
+		boss.PostParryUntil = os.clock() + stun + 0.6
+		boss.ParryCooldown = math.max(boss.ParryCooldown or 0, os.clock() + stun + 0.8)
 		if trade then
-			-- A parry trade: the boss parries the next M1 at once. Only a skill or a guard
-			-- break gets through.
-			boss.TradeUntil = os.clock() + stun + 1.2
+			-- A parry trade: the boss parries the next M1 after recovering from stun.
+			boss.TradeUntil = os.clock() + stun + 0.5
 		end
 		boss.Model.Humanoid.WalkSpeed = 0
 		do
@@ -1354,6 +1356,9 @@ end
 -- The boss's answer to a committed player swing in reach, after a human reaction time.
 -- In a parry trade it answers at once.
 local function react(boss, target, cfg)
+	if os.clock() < (boss.PostParryUntil or 0) then
+		return
+	end
 	local trading = os.clock() < (boss.TradeUntil or 0)
 	if not trading then
 		local low, high = cfg.ReactMin or 0.15, cfg.ReactMax or 0.3
@@ -1500,6 +1505,7 @@ local function checkPhase(boss)
 		return
 	end
 	boss.PhaseIndex = (boss.PhaseIndex or 0) + 1
+	boss.Model:SetAttribute("Phase", (boss.PhaseIndex or 0) + 1)
 	local merged = table.clone(boss.Profile)
 	for key, value in pairs(nextPhase.Overrides) do
 		merged[key] = value
@@ -2290,11 +2296,11 @@ bossArcSkyCataclysm = function(boss, cfg)
 	local center = Vector3.new(boss.SpawnCFrame.Position.X, floorY, boss.SpawnCFrame.Position.Z)
 
 	boss.IsAttacking = true
-	stateManager.SetState(boss.Model, "CantAnything", true, 5.2)
+	stateManager.SetState(boss.Model, "CantAnything", true, 5.6)
 	local shield = Instance.new("ForceField")
 	shield.Visible = false
 	shield.Parent = boss.Model
-	game.Debris:AddItem(shield, 4.8)
+	game.Debris:AddItem(shield, 5.2)
 
 	local bp = Instance.new("BodyPosition")
 	bp.MaxForce = Vector3.new(1e6, 1e6, 1e6)
@@ -2302,7 +2308,7 @@ bossArcSkyCataclysm = function(boss, cfg)
 	bp.D = 800
 	bp.Position = center + Vector3.new(0, 28, 0)
 	bp.Parent = root
-	game.Debris:AddItem(bp, 4.5)
+	game.Debris:AddItem(bp, 4.8)
 
 	-- Crimson Moon sphere around her in the sky.
 	local moon = Instance.new("Part")
@@ -2316,7 +2322,7 @@ bossArcSkyCataclysm = function(boss, cfg)
 	moon.Size = Vector3.new(12, 12, 12)
 	moon.Position = center + Vector3.new(0, 28, 0)
 	moon.Parent = workspace
-	game.Debris:AddItem(moon, 4.5)
+	game.Debris:AddItem(moon, 4.8)
 
 	kitSound(boss, ReplicatedStorage.assets.sounds:FindFirstChild("DANGER"))
 
@@ -2334,7 +2340,7 @@ bossArcSkyCataclysm = function(boss, cfg)
 				local pRoot = player.Character:FindFirstChild("HumanoidRootPart")
 				if pRoot then
 					local spot = Vector3.new(pRoot.Position.X, floorY, pRoot.Position.Z)
-					spawnGroundBloodBeam(boss, spot, cfg.GroundBeamDamage or 26, 6.5, 0.85)
+					spawnGroundBloodBeam(boss, spot, cfg.GroundBeamDamage or 26, 6.5, 1.2)
 				end
 			end
 		end
@@ -2342,9 +2348,9 @@ bossArcSkyCataclysm = function(boss, cfg)
 			local angle = math.random() * math.pi * 2
 			local r = math.random(6, 38)
 			local spot = center + Vector3.new(math.cos(angle) * r, 0, math.sin(angle) * r)
-			spawnGroundBloodBeam(boss, spot, cfg.GroundBeamDamage or 26, 6.5, 0.85)
+			spawnGroundBloodBeam(boss, spot, cfg.GroundBeamDamage or 26, 6.5, 1.2)
 		end
-		task.wait(1.0)
+		task.wait(1.1)
 	end
 
 	if bp.Parent then
@@ -2357,14 +2363,14 @@ bossArcSkyCataclysm = function(boss, cfg)
 		FallTracker.Reset(boss.Model)
 		local landPos = center + Vector3.new(0, 3, 0)
 		boss.Model:PivotTo(CFrame.new(landPos))
-		spawnGroundBloodBeam(boss, center, (cfg.GroundBeamDamage or 26) + 8, 12, 0.45)
+		spawnGroundBloodBeam(boss, center, (cfg.GroundBeamDamage or 26) + 8, 12, 0.85)
 	end
-	task.wait(0.4)
+	task.wait(0.85)
 	boss.IsAttacking = false
 end
 
 local function bossGroundBeamBarrage(boss, target, cfg)
-	boss.GroundBeamCooldown = os.clock() + (cfg.GroundBeamCooldown or 6.5)
+	boss.GroundBeamCooldown = os.clock() + (cfg.GroundBeamCooldown or 8)
 	local root = boss.Model.PrimaryPart
 	local floorY = getFloorY(root)
 	faceTarget(boss, target.PrimaryPart.Position)
@@ -2374,7 +2380,7 @@ local function bossGroundBeamBarrage(boss, target, cfg)
 	end
 	kitSound(boss, ReplicatedStorage.assets.sounds.magic.Fire)
 
-	local count = cfg.GroundBeamCount or 5
+	local count = cfg.GroundBeamCount or 4
 	for i = 1, count do
 		local spot
 		if i == 1 and isAlive(target) then
@@ -2389,49 +2395,118 @@ local function bossGroundBeamBarrage(boss, target, cfg)
 				base.Z + math.sin(angle) * dist
 			)
 		end
-		spawnGroundBloodBeam(boss, spot, cfg.GroundBeamDamage or 26, 6, 0.8)
+		spawnGroundBloodBeam(boss, spot, cfg.GroundBeamDamage or 26, 6, 1.2)
 	end
 	task.wait(0.55)
 end
 
 local function bossCrimsonRay(boss, target, cfg)
-	boss.CrimsonRayCooldown = os.clock() + (cfg.CrimsonRayCooldown or 10)
+	boss.CrimsonRayCooldown = os.clock() + (cfg.CrimsonRayCooldown or 12)
 	local root = boss.Model.PrimaryPart
 	faceTarget(boss, target.PrimaryPart.Position)
 	stateManager.SetState(boss.Model, "CantAnything", true, 1.1)
+
+	local dangerSound = ReplicatedStorage.assets.sounds:FindFirstChild("DANGER")
+	if dangerSound then
+		kitSound(boss, dangerSound)
+	end
+
+	local dangerFX = ReplicatedStorage.assets.FX:FindFirstChild("danger")
+	if dangerFX then
+		local dangerShield = dangerFX:Clone()
+		local weldCon = Instance.new("WeldConstraint", dangerShield)
+		dangerShield.Parent = boss.Model
+		dangerShield.CFrame = root.CFrame * CFrame.new(0, 5, 0)
+		weldCon.Part0 = root
+		weldCon.Part1 = dangerShield
+		TweenService:Create(
+			dangerShield,
+			TweenInfo.new(0.1, Enum.EasingStyle.Cubic, Enum.EasingDirection.InOut),
+			{ Transparency = 1, Color = Color3.fromRGB(255, 0, 0) }
+		):Play()
+		game.Debris:AddItem(dangerShield, 0.5)
+	end
+
 	if boss.Animations.CrimsonRay then
 		playAnim(boss, boss.Animations.CrimsonRay, 0.08)
 	end
-	kitSound(boss, ReplicatedStorage.assets.sounds.magic.Fire)
 
+	local skillSounds = ReplicatedStorage.assets.sounds:FindFirstChild("skills")
+	if skillSounds and skillSounds:FindFirstChild("ManaCharge") then
+		kitSound(boss, skillSounds.ManaCharge)
+	end
+
+	local head = boss.Model:FindFirstChild("Head")
+	local yellowGlow = ReplicatedStorage:FindFirstChild("Magic")
+		and ReplicatedStorage.Magic:FindFirstChild("YellowGlow")
+		and ReplicatedStorage.Magic.YellowGlow:FindFirstChild("Glow")
+	if head and yellowGlow then
+		local eyeGlow = yellowGlow:Clone()
+		eyeGlow.Parent = head
+		for _, v in ipairs(eyeGlow:GetDescendants()) do
+			if v:IsA("ParticleEmitter") then
+				v.Color = ColorSequence.new(Color3.fromRGB(255, 25, 40))
+			end
+		end
+		game.Debris:AddItem(eyeGlow, 1.0)
+	end
+
+	-- Hit@0.45: eye beam fires on forward snap keyframe
 	task.wait(0.45)
 	if not isAlive(boss.Model) or bossLocked(boss) or not isAlive(target) then
 		return
 	end
 	faceTarget(boss, target.PrimaryPart.Position)
+
+	if skillSounds then
+		if skillSounds:FindFirstChild("Gunshot") then
+			kitSound(boss, skillSounds.Gunshot)
+		end
+		if skillSounds:FindFirstChild("Fire") then
+			kitSound(boss, skillSounds.Fire)
+		end
+	end
+
 	local aim = (target.PrimaryPart.Position - root.Position) * Vector3.new(1, 0, 1)
 	local dir = if aim.Magnitude > 0.1 then aim.Unit else root.CFrame.LookVector
 	local length = cfg.CrimsonRayRange or 55
+	local originCF = CFrame.lookAt(root.Position, root.Position + dir)
 
-	local rayPart = Instance.new("Part")
-	rayPart.Anchored = true
-	rayPart.CanCollide = false
-	rayPart.CanQuery = false
-	rayPart.Shape = Enum.PartType.Cylinder
-	rayPart.Material = Enum.Material.Neon
-	rayPart.Color = Color3.fromRGB(220, 18, 42)
-	rayPart.Transparency = 0.1
-	rayPart.Size = Vector3.new(length, 4.5, 4.5)
-	local mid = root.Position + dir * (length / 2)
-	rayPart.CFrame = CFrame.lookAt(mid, mid + dir) * CFrame.Angles(0, math.rad(90), 0)
-	rayPart.Parent = workspace
-	TweenService:Create(rayPart, TweenInfo.new(0.45), {
-		Transparency = 1,
-		Size = Vector3.new(length, 7, 7),
-	}):Play()
-	game.Debris:AddItem(rayPart, 0.5)
+	-- Visual crimson laser beam from the eyes: dual concentric cylinder
+	local beamPart = Instance.new("Part")
+	beamPart.Name = "CrimsonRayBeam"
+	beamPart.Shape = Enum.PartType.Cylinder
+	beamPart.Material = Enum.Material.Neon
+	beamPart.Color = Color3.fromRGB(220, 15, 30)
+	beamPart.Anchored = true
+	beamPart.CanCollide = false
+	beamPart.CanQuery = false
+	beamPart.CanTouch = false
+	beamPart.Size = Vector3.new(length, 1.8, 1.8)
+	beamPart.CFrame = (originCF * CFrame.new(0, 1.2, -length / 2))
+		* CFrame.Angles(0, math.pi / 2, 0)
+	beamPart.Parent = workspace
 
-	kitSound(boss, ReplicatedStorage.assets.sounds.magic.Explosion)
+	local corePart = beamPart:Clone()
+	corePart.Color = Color3.fromRGB(255, 190, 190)
+	corePart.Size = Vector3.new(length, 0.7, 0.7)
+	corePart.Parent = workspace
+
+	TweenService
+		:Create(beamPart, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Transparency = 1,
+			Size = Vector3.new(length, 0.2, 0.2),
+		})
+		:Play()
+	TweenService
+		:Create(corePart, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Transparency = 1,
+			Size = Vector3.new(length, 0.05, 0.05),
+		})
+		:Play()
+	game.Debris:AddItem(beamPart, 0.5)
+	game.Debris:AddItem(corePart, 0.4)
+
 	local right = Vector3.new(dir.Z, 0, -dir.X)
 	for _, player in ipairs(Players:GetPlayers()) do
 		if not BossClaims.Allows(boss.Model, player) then
@@ -2444,8 +2519,28 @@ local function bossCrimsonRay(boss, target, cfg)
 		local delta = (char.PrimaryPart.Position - root.Position) * Vector3.new(1, 0, 1)
 		local along = dir:Dot(delta)
 		local side = math.abs(right:Dot(delta))
-		if along >= 0 and along <= length and side <= 4.5 then
-			task.spawn(resolveWithGrace, boss, char, cfg.CrimsonRayDamage or 32, 20, false)
+		if along >= 0 and along <= length and side <= 3.2 then
+			task.spawn(resolveWithGrace, boss, char, cfg.CrimsonRayDamage or 20, 15, false)
+			-- Apply Crimson Bleed (4 ticks of 3.5 damage over 3 seconds)
+			task.spawn(function()
+				local bleedToken = (char:GetAttribute("BleedToken") or 0) + 1
+				char:SetAttribute("BleedToken", bleedToken)
+				char:SetAttribute("Bleeding", true)
+				for _ = 1, 4 do
+					task.wait(0.75)
+					if not isAlive(char) then
+						break
+					end
+					local tHum = char:FindFirstChild("Humanoid")
+					if not tHum or tHum.Health <= 0 then
+						break
+					end
+					dmgModule.CalculateDamage(boss.Model, char, 3.5, 0, false, "Racial", 0)
+				end
+				if char:GetAttribute("BleedToken") == bleedToken then
+					char:SetAttribute("Bleeding", false)
+				end
+			end)
 		end
 	end
 	task.wait(0.35)
@@ -2490,8 +2585,14 @@ local function bossVampireDrain(boss, target, cfg)
 end
 
 local function bossBloodOrbs(boss, target, cfg)
-	boss.BloodOrbCooldown = os.clock() + (cfg.BloodOrbCooldown or 6)
 	local root = boss.Model.PrimaryPart
+	local dist = (target.PrimaryPart.Position - root.Position).Magnitude
+	local minRange = cfg.BloodOrbMinRange or 22
+	if dist < minRange then
+		return
+	end
+
+	boss.BloodOrbCooldown = os.clock() + (cfg.BloodOrbCooldown or 8)
 	faceTarget(boss, target.PrimaryPart.Position)
 	stateManager.SetState(boss.Model, "CantAnything", true, 0.65)
 	if boss.Animations.BloodCast then
@@ -2507,6 +2608,8 @@ local function bossBloodOrbs(boss, target, cfg)
 	local forward = if baseAim.Magnitude > 0.1 then baseAim.Unit else root.CFrame.LookVector
 	local speed = cfg.BloodOrbSpeed or 38
 	local hitboxRadius = cfg.BloodOrbHitbox or 3.0
+	local hitTargets = {}
+
 	for _, angleDeg in ipairs({ -14, 0, 14 }) do
 		local dir = CFrame.Angles(0, math.rad(angleDeg), 0):VectorToWorldSpace(forward)
 		local orb = Instance.new("Part")
@@ -2539,7 +2642,10 @@ local function bossBloodOrbs(boss, target, cfg)
 						continue
 					end
 					spent = true
-					task.spawn(resolveWithGrace, boss, hit, cfg.BloodOrbDamage or 18, 12, false)
+					if not hitTargets[hit] then
+						hitTargets[hit] = true
+						task.spawn(resolveWithGrace, boss, hit, cfg.BloodOrbDamage or 18, 12, false)
+					end
 					hitbox:Destroy()
 					orb:Destroy()
 					return
@@ -2561,12 +2667,17 @@ local function arcTurn(boss, target, cfg, dist): boolean
 		bossGroundBeamBarrage(boss, target, cfg)
 		return true
 	end
+	local minOrbRange = cfg.BloodOrbMinRange or 22
 	if dist > cfg.AttackRange + 2 then
 		if dist <= (cfg.CrimsonRayRange or 55) and now >= (boss.CrimsonRayCooldown or 0) then
 			bossCrimsonRay(boss, target, cfg)
 			return true
 		end
-		if dist <= (cfg.BloodOrbRange or 60) and now >= (boss.BloodOrbCooldown or 0) then
+		if
+			dist >= minOrbRange
+			and dist <= (cfg.BloodOrbRange or 60)
+			and now >= (boss.BloodOrbCooldown or 0)
+		then
 			bossBloodOrbs(boss, target, cfg)
 			return true
 		end
@@ -2732,8 +2843,10 @@ local function bossKurai(boss, target, cfg)
 	boss.KuraiCooldown = os.clock() + (cfg.KuraiCooldown or 11)
 	local root = boss.Model.PrimaryPart
 	faceTarget(boss, target.PrimaryPart.Position)
+	-- Mobility tool: repositions the boss near the target without dealing damage,
+	-- giving the player breathing room before resuming attacks.
 	stateManager.SetState(boss.Model, "Dodging", true, 0.45)
-	stateManager.SetState(boss.Model, "CantAnything", true, 0.8)
+	stateManager.SetState(boss.Model, "CantAnything", true, 1.0)
 	if boss.Animations.KuraiSlash then
 		playAnim(boss, boss.Animations.KuraiSlash, 0.06)
 	end
@@ -2753,15 +2866,14 @@ local function bossKurai(boss, target, cfg)
 	kitSound(boss, ReplicatedStorage.assets.sounds.katana.katanaLunge)
 	local toward = (target.PrimaryPart.Position - root.Position) * Vector3.new(1, 0, 1)
 	local dir = if toward.Magnitude > 0.1 then toward.Unit else root.CFrame.LookVector
-	local dest = target.PrimaryPart.Position - dir * 3.5
+	local dest = target.PrimaryPart.Position - dir * 4
 	FallTracker.Reset(boss.Model)
 	boss.Model:PivotTo(CFrame.lookAt(dest, dest + dir))
 	dashAfterimage(boss.Model)
 	if boss.Animations.KuraiStrike then
 		playAnim(boss, boss.Animations.KuraiStrike, 0.06)
 	end
-	meleeWindow(boss, cfg.KuraiDamage or 28, 12, false)
-	task.wait(0.2)
+	task.wait(0.45)
 end
 
 local function bossKirikizu(boss, target, cfg)
@@ -2932,9 +3044,10 @@ local function rangedReady(boss, cfg, dist)
 			or (dist <= (cfg.WhiteMagicRange or 55) and now >= (boss.WhiteMagicCooldown or 0))
 			or (dist <= 28 and now >= (boss.SkybreakerCooldown or 0))
 	elseif cfg.Kit == "Arc" then
+		local minOrbRange = cfg.BloodOrbMinRange or 22
 		return (cfg.GroundBeamsActive and now >= (boss.GroundBeamCooldown or 0))
 			or (dist <= (cfg.CrimsonRayRange or 55) and now >= (boss.CrimsonRayCooldown or 0))
-			or (dist <= (cfg.BloodOrbRange or 60) and now >= (boss.BloodOrbCooldown or 0))
+			or (dist >= minOrbRange and dist <= (cfg.BloodOrbRange or 60) and now >= (boss.BloodOrbCooldown or 0))
 			or (dist <= 22 and now >= (boss.VampireDrainCooldown or 0))
 	elseif cfg.Kit == "PrimalMaw" then
 		return dist <= (cfg.AbyssalDownslamRange or 36)
@@ -2967,6 +3080,8 @@ end
 local function handlePlayerLikeAttack(boss, target, cfg)
 	boss.IsAttacking = true
 	boss.AttackCycle = (boss.AttackCycle or 0) + 1
+
+	faceTarget(boss, target.PrimaryPart.Position)
 
 	local root = boss.Model.PrimaryPart
 	local dist = (target.PrimaryPart.Position - root.Position).Magnitude
@@ -3111,8 +3226,11 @@ local function fireHitbox(boss, damage, isHeavy)
 			local player = Players:GetPlayerFromCharacter(hit)
 
 			if isParrying then
-				stateManager.SetStun(boss.Model, true, 2, 2)
-				stateManager.SetState(boss.Model, "Parried", true, 2)
+				local stun = 2.2
+				stateManager.SetStun(boss.Model, true, stun, 2)
+				stateManager.SetState(boss.Model, "Parried", true, stun)
+				boss.PostParryUntil = os.clock() + stun + 0.6
+				boss.ParryCooldown = math.max(boss.ParryCooldown or 0, os.clock() + stun + 0.8)
 
 				local track = getParriedTrack(boss)
 				track.Priority = Enum.AnimationPriority.Action4
@@ -3549,7 +3667,18 @@ function BossAI.Update(boss)
 	local cfg = boss.Cfg
 	local root = boss.Model.PrimaryPart
 
-	if stateManager.GetState(boss.Model, "Stunned") then
+	if
+		stateManager.GetState(boss.Model, "Stunned") or stateManager.GetState(boss.Model, "Parried")
+	then
+		boss.Model.Humanoid:MoveTo(root.Position)
+		if boss.Animations.Walk.IsPlaying then
+			boss.Animations.Walk:Stop()
+		end
+		resumeIdleIfNeeded(boss)
+		return
+	end
+
+	if os.clock() < (boss.PostParryUntil or 0) then
 		boss.Model.Humanoid:MoveTo(root.Position)
 		if boss.Animations.Walk.IsPlaying then
 			boss.Animations.Walk:Stop()
@@ -3744,6 +3873,9 @@ function BossAI.Spawn(bossName, spawnCFrame)
 	end
 
 	local model = template:Clone()
+	if cfg.NoTransparencyChange then
+		model:SetAttribute("NoTransparencyChange", true)
+	end
 	for _, desc in ipairs(model:GetDescendants()) do
 		if desc:IsA("ProximityPrompt") then
 			desc.Enabled = false
@@ -3829,9 +3961,9 @@ function BossAI.Spawn(bossName, spawnCFrame)
 
 	local gyro = Instance.new("BodyGyro")
 	gyro.Name = "MobGyro"
-	gyro.MaxTorque = Vector3.new(0, 4e5, 0)
-	gyro.D = 200
-	gyro.P = 3000
+	gyro.MaxTorque = Vector3.new(0, 1e7, 0)
+	gyro.D = 300
+	gyro.P = 10000
 	gyro.CFrame = spawnCFrame
 	gyro.Parent = model.PrimaryPart
 
@@ -3873,6 +4005,8 @@ function BossAI.Spawn(bossName, spawnCFrame)
 	GuardBarService.Init(model)
 	-- Clients draw a guard bar beside every model with this attribute.
 	model:SetAttribute("Boss", true)
+	model:SetAttribute("BossType", bossName)
+	model:SetAttribute("Phase", 1)
 	ChronoService.Track(model)
 
 	local boss = {

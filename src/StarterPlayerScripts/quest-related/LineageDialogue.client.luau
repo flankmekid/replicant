@@ -70,14 +70,9 @@ local function makeExec(fn: () -> ())
 		fn()
 	end
 	return {
-		onEnter = {
-			Function = runOnce,
-			ExecTime = "Before",
-			ExecContent = "_continue1",
-		},
 		onGoodbye = {
 			Function = runOnce,
-			ExecTime = "Before",
+			ExecTime = "After",
 			ExecContent = "_goodbye",
 		},
 	}
@@ -376,7 +371,7 @@ local function openMawDialogue()
 			Layer1 = {
 				Title = "Hollow Ascetic",
 				Dialogue = {
-					"The ancient altar above the western ruins still answers your marrow. Call THE PRIMAL MAW whenever the hunger rises.",
+					"The ancient altar still answers your calls. Call THE PRIMAL MAW whenever the hunger rises.",
 				},
 				Replies = { _goodbye = { ReplyText = "Understood." } },
 				Exec = {},
@@ -417,7 +412,7 @@ local function openMawDialogue()
 	if state.active then
 		local msg = if (state.progress or 0) < 3
 			then `You have gathered {state.progress or 0} of the 3 ritual offerings. Slay enemies until you have all three, then seek the ancient altar.`
-			else "You have all three offerings. Climb to the ancient altar on the ruined plateau northwest of Fort Dusk and perform the ritual."
+			else "You gathered all the needed materials. Go to the ancient altar behind Vael's Rest and perform the ritual."
 		openDialogue("Layer1", {
 			Layer1 = {
 				Title = "Hollow Ascetic",
@@ -428,6 +423,20 @@ local function openMawDialogue()
 		})
 		return
 	end
+
+	local alreadyHasOfferings = (state.primalOfferings or 0) >= 3
+	local layer2Dialogue = if alreadyHasOfferings
+		then {
+			"The ancient altar behind Vael's Rest will accept your offerings.",
+			"I see you already carry the sacred offerings of our kin. Take them directly to the altar, awaken THE PRIMAL MAW, and devour it before it devours you.",
+		}
+		else {
+			"The ancient altar behind Vael's Rest will accept the needed offerings.",
+			"Cut down enemies roaming this world and take three ritual offerings from them. Carry them to the altar, start the ritual, and devour THE PRIMAL MAW before it devours you.",
+		}
+	local layer2Reply = if alreadyHasOfferings
+		then "I will go to the altar directly."
+		else "I will gather the offerings."
 
 	openDialogue("Layer1", {
 		Layer1 = {
@@ -447,12 +456,9 @@ local function openMawDialogue()
 		},
 		Layer2 = {
 			Title = "Hollow Ascetic",
-			Dialogue = {
-				"High on the ruined plateau northwest of Fort Dusk stands an ancient altar. It only wakes for blood offerings.",
-				"Cut down enemies roaming this world and take three ritual offerings from them. Carry them to the altar, start the ritual, and devour THE PRIMAL MAW before it devours you.",
-			},
+			Dialogue = layer2Dialogue,
 			Replies = {
-				_goodbye = { ReplyText = "I will gather the offerings." },
+				_goodbye = { ReplyText = layer2Reply },
 			},
 			Exec = makeExec(function()
 				QuestActionRemote:FireServer("Start", "Lineage_Maw")

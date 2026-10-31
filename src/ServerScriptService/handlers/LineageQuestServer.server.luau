@@ -11,6 +11,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Workspace = game:GetService("Workspace")
 
 local QuestManager = require(ServerScriptService.modules.QuestServer)
+local DataManager = require(ServerScriptService.modules.dataManager)
 local StoryBoss = require(ServerScriptService.modules.StoryBoss)
 local VoidVisuals = require(ServerScriptService.modules.VoidVisuals)
 local WorldAnchors = require(ReplicatedStorage.modules.WorldAnchors)
@@ -198,11 +199,9 @@ local _mawRoot = setupNpc(mawNpc, "MawGiver", "Hollow Ascetic", "Speak", nil, "M
 local seerRoot = setupNpc(seerNpc, "SeerMaster", "Master Lindamea", "Speak", nil, "SeerNpcMarker")
 
 -- Hides the static Arc NPC in Workspace while her boss counterpart is active in the same
--- arena, and restores her once the boss model is gone.
+-- arena, and restores her once the boss model is gone, without altering her transparency.
 local arcOriginalCFrame = arcNpc and arcNpc:GetPivot() or nil
-local arcSavedParts: { [Instance]: { Transparency: number, CanCollide: boolean, CanQuery: boolean } } =
-	{}
-local arcSavedDecals: { [Instance]: number } = {}
+local arcSavedParts: { [Instance]: { CanCollide: boolean, CanQuery: boolean } } = {}
 local arcSavedEnabled: { [Instance]: boolean } = {}
 
 local function recordArcVisuals(npc: Model)
@@ -213,14 +212,9 @@ local function recordArcVisuals(npc: Model)
 		if desc:IsA("BasePart") then
 			if not arcSavedParts[desc] then
 				arcSavedParts[desc] = {
-					Transparency = desc.Transparency,
 					CanCollide = desc.CanCollide,
 					CanQuery = desc.CanQuery,
 				}
-			end
-		elseif desc:IsA("Decal") or desc:IsA("Texture") then
-			if not arcSavedDecals[desc] then
-				arcSavedDecals[desc] = desc.Transparency
 			end
 		elseif
 			desc:IsA("ParticleEmitter")
@@ -236,6 +230,7 @@ local function recordArcVisuals(npc: Model)
 end
 
 if arcNpc then
+	arcNpc:SetAttribute("NoTransparencyChange", true)
 	recordArcVisuals(arcNpc)
 end
 
@@ -253,6 +248,7 @@ local function resolveArcNpc(): Model?
 		and (ancestor:FindFirstChild("arcBossFight") or ancestor:WaitForChild("arcBossFight", 3))
 	if npc and npc:IsA("Model") then
 		arcNpc = npc
+		arcNpc:SetAttribute("NoTransparencyChange", true)
 		if not arcRoot then
 			arcRoot = setupNpc(arcNpc, "Arc", "Arc", "Speak", "rbxassetid://96039324012000", nil)
 		end
@@ -279,14 +275,8 @@ local function setArcNpcHidden(hidden: boolean)
 	end
 	for part, saved in pairs(arcSavedParts) do
 		if part.Parent then
-			part.Transparency = if hidden then 1 else saved.Transparency
 			part.CanCollide = if hidden then false else saved.CanCollide
 			part.CanQuery = if hidden then false else saved.CanQuery
-		end
-	end
-	for decal, trans in pairs(arcSavedDecals) do
-		if decal.Parent then
-			(decal :: Decal).Transparency = if hidden then 1 else trans
 		end
 	end
 	for fx, enabled in pairs(arcSavedEnabled) do
@@ -382,6 +372,8 @@ local arcBossHandle = StoryBoss.Register({
 			end
 		end
 
+		model:SetAttribute("NoTransparencyChange", true)
+
 		local highlight = Instance.new("Highlight")
 		highlight.Name = "ArcHighlight"
 		highlight.DepthMode = Enum.HighlightDepthMode.Occluded
@@ -448,6 +440,34 @@ StoryBoss.Register({
 	Dress = function(model: Model)
 		model:SetAttribute("Voidtouched", true)
 		VoidVisuals.Highlight(model, "Voidtouched", 0.5)
+	end,
+	BeforeChallenge = function(player: Player)
+		QuestManager.SyncMawQuest(player)
+		if
+			not DataManager.IsQuestActive(player, "Lineage_Maw")
+			and not StoryBoss.QuestDone(player, "Lineage_Maw")
+		then
+			local stats = player:FindFirstChild("PlayerStats")
+			local raceVal = stats and stats:FindFirstChild("Race")
+			local isMaw = raceVal and raceVal:IsA("StringValue") and raceVal.Value == "Maw"
+			local count = QuestManager.GetPrimalOfferingCount(player)
+			if isMaw and count >= 3 then
+				local hasLvl25 = false
+				local weaponData = stats and stats:FindFirstChild("WeaponData")
+				if weaponData then
+					for _, wFolder in ipairs(weaponData:GetChildren()) do
+						local lvl = wFolder:FindFirstChild("Level")
+						if lvl and lvl:IsA("IntValue") and lvl.Value >= 25 then
+							hasLvl25 = true
+							break
+						end
+					end
+				end
+				if hasLvl25 then
+					QuestManager.AssignQuest(player, "Lineage_Maw")
+				end
+			end
+		end
 	end,
 	Replay = {
 		Altar = "PrimalMawAltar",

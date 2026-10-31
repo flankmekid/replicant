@@ -596,7 +596,7 @@ do
 	local aelana = table.clone(MobConfig.Mobs.MasterKnight)
 	aelana.Health = 1350
 	aelana.WalkSpeed = 30
-	aelana.AttackRange = 9
+	aelana.AttackRange = 8
 	aelana.M1Damage = 17
 	aelana.M1Windup = 0.52
 	aelana.M1HitGap = 0.35
@@ -665,19 +665,19 @@ end
 -- the flower arena, and continues calling ground beams throughout Phase 2.
 do
 	local arc = table.clone(MobConfig.Mobs.MasterKnight)
-	arc.Health = 1850
+	arc.Health = 1150
 	arc.WalkSpeed = 33
-	arc.AttackRange = 7.5
+	arc.AttackRange = 6.5
 	arc.M1Damage = 16
-	arc.M1Windup = 0.4
-	arc.M1HitGap = 0.25
+	arc.M1Windup = 0.45
+	arc.M1HitGap = 0.3
 	arc.CritDamage = 28
 	arc.CritWindup = 0.75
 	arc.EDamage = 22
-	arc.ERange = 26
+	arc.ERange = 20
 	arc.Aggression = 6
 	arc.ParryChance = 0.65
-	arc.ParryTradeChance = 0.75
+	arc.ParryTradeChance = 0.25
 	arc.DashChance = 0.55
 	arc.LiturgyWorth = 0
 	arc.QuestId = nil
@@ -691,20 +691,22 @@ do
 	arc.AOEAttacks = nil
 
 	arc.Kit = "Arc"
-	arc.LifestealShare = 0.35
+	arc.NoTransparencyChange = true
+	arc.LifestealShare = 0.15
 	arc.CrimsonRayDamage = 32
-	arc.CrimsonRayCooldown = 10
+	arc.CrimsonRayCooldown = 13
 	arc.CrimsonRayRange = 55
 	arc.VampireDrainDamage = 26
 	arc.VampireDrainCooldown = 11
 	arc.BloodOrbDamage = 18
-	arc.BloodOrbCooldown = 6
+	arc.BloodOrbCooldown = 9
+	arc.BloodOrbMinRange = 22
 	arc.BloodOrbRange = 60
 	arc.BloodOrbSpeed = 38
 	arc.BloodOrbHitbox = 3.0
 	arc.GroundBeamDamage = 26
-	arc.GroundBeamCooldown = 7.5
-	arc.GroundBeamCount = 5
+	arc.GroundBeamCooldown = 10
+	arc.GroundBeamCount = 4
 
 	arc.Animations = {
 		Idle = "rbxassetid://96039324012000",
@@ -740,16 +742,17 @@ do
 			ArcSkyCataclysm = true,
 			Overrides = {
 				WalkSpeed = 36,
-				M1Windup = 0.34,
-				M1HitGap = 0.2,
+				M1Windup = 0.42,
+				M1HitGap = 0.26,
 				LifestealShare = 0.45,
-				CrimsonRayCooldown = 7.5,
-				BloodOrbCooldown = 4.5,
+				CrimsonRayCooldown = 10,
+				BloodOrbCooldown = 7,
+				BloodOrbMinRange = 22,
 				BloodOrbSpeed = 40,
 				BloodOrbHitbox = 3.0,
 				GroundBeamsActive = true,
-				GroundBeamCooldown = 6,
-				GroundBeamCount = 7,
+				GroundBeamCooldown = 8,
+				GroundBeamCount = 5,
 				Aggression = 8,
 				ReactMin = 0.1,
 				ReactMax = 0.22,
@@ -766,7 +769,7 @@ do
 	local primal = table.clone(MobConfig.Mobs.MasterKnight)
 	primal.Health = 2200
 	primal.WalkSpeed = 27
-	primal.AttackRange = 7.5
+	primal.AttackRange = 6.5
 	primal.M1Damage = 18
 	primal.M1Windup = 0.54
 	primal.M1HitGap = 0.36
@@ -826,7 +829,7 @@ do
 	local seer = table.clone(MobConfig.Mobs.MasterKnight)
 	seer.Health = 1400
 	seer.WalkSpeed = 32
-	seer.AttackRange = 8
+	seer.AttackRange = 7
 	seer.M1Damage = 15
 	seer.M1Windup = 0.44
 	seer.M1HitGap = 0.3
@@ -851,7 +854,6 @@ do
 	seer.ZanshinDamage = 24
 	seer.ZanshinCooldown = 8
 	seer.ZanshinRange = 36
-	seer.KuraiDamage = 28
 	seer.KuraiCooldown = 11
 	seer.KuraiRange = 34
 	seer.KirikizuDamage = 22

@@ -91,6 +91,8 @@ export type Config = {
 	-- A share of its health: at or below it the boss yields and leaves instead of dying.
 	YieldAt: number?,
 	Replay: Replay?,
+	-- Optional hook called before an altar challenge check (e.g. syncing quest state).
+	BeforeChallenge: ((Player) -> ())?,
 }
 
 -- Studs from the arena: a player at the boss step this close wakes it, it gives up when
@@ -265,6 +267,7 @@ local function buildAltar(config: Config, replay: Replay, onUse: (Player) -> ())
 	prompt.Triggered:Connect(onUse)
 
 	altar.PrimaryPart = pillar
+	altar.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	altar.Parent = Workspace
 
 	local marker = Instance.new("Part")
@@ -660,6 +663,7 @@ function StoryBoss.Register(config: Config)
 		model:SetAttribute("LiturgyWorth", 0)
 		local humanoid = model:FindFirstChildOfClass("Humanoid")
 		humanoid.DisplayName = config.Name
+		model:SetAttribute("BossTitle", config.Name)
 		-- Sized for the whole group that called it, not only for those who hit it.
 		spawned.BaseHealth *= config.HealthMult
 		BossAI.FitHealth(spawned, #challengers)
@@ -743,6 +747,9 @@ function StoryBoss.Register(config: Config)
 				{ player }
 			)
 			return false
+		end
+		if config.BeforeChallenge then
+			config.BeforeChallenge(player)
 		end
 		if not eligible(player) then
 			WorldEvents.Announce(config.Name, replay.LockedHint, config.Color, { player })

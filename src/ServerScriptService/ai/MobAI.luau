@@ -218,15 +218,16 @@ local function faceTarget(mob, targetPos)
 	if not root then
 		return
 	end
-	local gyro = root:FindFirstChild("MobGyro")
-	if not gyro then
-		return
-	end
 	local dir = (targetPos - root.Position) * Vector3.new(1, 0, 1)
 	if dir.Magnitude < 0.1 then
 		return
 	end
-	gyro.CFrame = CFrame.new(root.Position, root.Position + dir)
+	local lookCF = CFrame.lookAt(root.Position, root.Position + dir.Unit)
+	root.CFrame = lookCF
+	local gyro = root:FindFirstChild("MobGyro")
+	if gyro then
+		gyro.CFrame = lookCF
+	end
 end
 
 local function loadAnimations(animator, animData)
@@ -1548,9 +1549,9 @@ function MobAI.Spawn(mobName, spawnCFrame)
 
 	local gyro = Instance.new("BodyGyro")
 	gyro.Name = "MobGyro"
-	gyro.MaxTorque = Vector3.new(0, 4e5, 0)
-	gyro.D = 200
-	gyro.P = 3000
+	gyro.MaxTorque = Vector3.new(0, 1e7, 0)
+	gyro.D = 300
+	gyro.P = 10000
 	gyro.CFrame = spawnCFrame
 	gyro.Parent = model.PrimaryPart
 

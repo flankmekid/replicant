@@ -17,10 +17,13 @@ local claims: { [Model]: { [Player]: boolean } } = {}
 -- Return: nothing.
 function BossClaims.Claim(model: Model, players: { Player })
 	local group = {}
+	local uids = {}
 	for _, player in ipairs(players) do
 		group[player] = true
+		table.insert(uids, tostring(player.UserId))
 	end
 	claims[model] = group
+	model:SetAttribute("Challengers", table.concat(uids, ","))
 	model.AncestryChanged:Connect(function()
 		if not model:IsDescendantOf(workspace) then
 			claims[model] = nil
