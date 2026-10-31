@@ -375,29 +375,24 @@ combo in the gap before the next hitbox.
 
 ## Lock-on
 
-The lock-on (G) is client-side: it turns the character to face the target and moves
-the camera over the shoulder. It publishes the target as the `LockTarget` attribute,
-so the server-side lunge can follow it. The server checks range and validity again,
-so a forged attribute gains nothing.
+The lock-on (G / R3 / MMB) is client-side: it prioritizes targets centered on screen
+with distance scoring, turns the character to face the target, and smoothly positions
+the camera in spherical coordinates around the combat focus point. It publishes the
+target as the `LockTarget` attribute, so the server-side lunge can follow it.
 
-The update loop writes the character's root CFrame every frame. That write must never
-fight another system that owns the root, so the lock stops or pauses when
-`stateHandler.IsRootOwned` is true:
+The update loop writes the character's root CFrame only when the character is free
+to rotate (`shouldRotateCharacter`). That write never fights another system that owns the root:
 
-- Downed, carried, being executed, or welded by a Messatsu grab: the lock ends. With a
-  Messatsu weld, both clients writing CFrame on two rigidly joined bodies breaks the
-  physics solver with NaN, and a NaN camera made the world disappear.
-- A plain knockdown ragdoll: the lock stays and the camera keeps the target in frame,
-  but the loop stops turning the root until the ragdoll ends.
-
-Standing on top of the target makes the horizontal direction zero, and `.Unit` of a
-zero vector is NaN. Below `MinFlatDistance` the loop keeps the last good frame, and
-it checks every camera vector for NaN before it writes. A NaN camera cannot be
-recovered without a respawn.
-
-Every check reads attributes, not `stateHandler.GetState`, because server states never
-reach the client's state table. Reading `GetState` here is why players could once lock
-onto downed players.
+- When grabbing (Messatsu, Vampire Drain) or being grabbed, executed, carried, or ragdolled,
+  the character's root CFrame is NOT written by the lock-on script. The camera stays smoothly
+  locked on without physics solver conflicts or camera spin.
+- The camera derivation uses spherical coordinates with angular speed clamping and close-proximity
+  yaw blending, preventing the camera from flipping or spinning violently at close range.
+- Camera raycasting prevents wall clipping, pulling the camera in front of solid geometry.
+- On target death or despawn, the system automatically acquires the next nearest valid enemy on screen.
+  If no enemies remain, it unlocks cleanly.
+- `restoreAutoRotate` guarantees `Humanoid.AutoRotate = true` is restored whenever unlocking,
+  even if the character was mid-execution or mid-grab when the enemy died.
 
 ## Dash
 

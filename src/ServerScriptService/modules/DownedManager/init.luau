@@ -379,6 +379,9 @@ function DownedManager.StopExecution(executorChar)
 	if executorChar:FindFirstChild("HumanoidRootPart") then
 		executorChar.HumanoidRootPart.Anchored = false
 	end
+	if executorChar:FindFirstChild("Humanoid") then
+		executorChar.Humanoid.AutoRotate = true
+	end
 
 	for vChar, data in pairs(DownedData) do
 		if data.BeingExecuted and data.Executor == executorChar then
@@ -480,6 +483,9 @@ function DownedManager.AttemptExecute(executorChar, victimChar)
 		end
 		StateHandler.RemoveStates(executorChar, "Executing")
 		StateHandler.SetStun(executorChar, false)
+		if executorChar:FindFirstChild("Humanoid") then
+			executorChar.Humanoid.AutoRotate = true
+		end
 	end
 end
 
